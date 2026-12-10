@@ -1,0 +1,143 @@
+"""What each model gives and which files are made from it.
+
+Every model is cut the same way (see build.py); a Spec says which kinds
+of file it gets and on what grid:
+
+| Model | World files | Band tiles | Coast squares | Hours |
+| --- | --- | --- | --- | --- |
+| ECMWF | 1 and 2 degrees | 0.5 degrees | 0.1 degrees | 168 |
+| GFS | 1 and 2 degrees | 0.5 degrees | none | 168 |
+| ICON-EU | none | none | 0.0625 degrees (about 7 km) | 120 |
+| AROME | none | none | 0.025 degrees (about 2.5 km) | 48 |
+
+Times are the same for every model: every 3 hours to 48 hours, then
+every 6 hours. AROME's coast squares come in a second version with every
+hour as well (".s1"), because hour-by-hour changes such as sea breezes
+are what it is good at.
+
+Coast squares are 1 x 1 degree squares with sea and land within one
+square of them. ECMWF picks them with its own land-sea mask; ICON-EU and
+AROME use the same list (coast_squares.txt, made from ECMWF's mask), cut
+to their area, so every model's squares have the same names.
+"""
+
+import os
+
+from . import ecmwf, grid
+
+GFS_CREDITS = [
+    "Wind and wave forecasts: NOAA National Weather Service, GFS and "
+    "GFS-Wave models (via NOAA Open Data Dissemination on AWS). NOAA does "
+    "not endorse this product.",
+]
+ICON_CREDITS = [
+    "Fine-scale wind forecasts: Deutscher Wetterdienst (DWD), ICON-EU "
+    "model, licensed under CC BY 4.0. The data has been moved to a "
+    "regular grid, cut to small areas and rounded.",
+]
+AROME_CREDITS = [
+    "Fine-scale wind forecasts: Meteo-France, AROME model (data from "
+    "meteo.data.gouv.fr, Licence Ouverte / Open Licence 2.0). The data "
+    "has been cut to small areas and rounded.",
+]
+
+WAVES = {"wave_height": ("m", 0.1), "wave_period": ("s", 0.5), "wave_from": ("deg", 5.0)}
+WIND = {"wind_u": ("m/s", 0.1), "wind_v": ("m/s", 0.1), "gust": ("m/s", 0.2)}
+
+
+def forecast_hours(max_hours=168):
+    """3-hourly to 48 hours, then 6-hourly."""
+    return [h for h in range(0, max_hours + 1, 3) if h <= 48 or h % 6 == 0]
+
+
+class Spec:
+    """One model's files. [coast] is None (no coast squares), "mask" (pick
+    them with the model's land-sea mask) or "list" (coast_squares.txt, cut
+    to the model's grid)."""
+
+    def __init__(self, key, model, provider, layers, credits, notes, max_hours,
+                 world=False, band_stride=None, coast=None, hourly=False,
+                 index_names=("index.json",)):
+        self.key, self.model, self.provider = key, model, provider
+        self.layers, self.credits, self.notes = layers, credits, notes
+        self.max_hours, self.world, self.band_stride = max_hours, world, band_stride
+        self.coast, self.hourly, self.index_names = coast, hourly, index_names
+        # Each kind of file names its own provider, so a reader can tell
+        # them apart (and rank their grids) from the file alone.
+        self.providers = {}
+        if world:
+            self.providers["world"] = key + "-map"
+        if band_stride:
+            self.providers["band"] = key + "-band"
+        if coast:
+            self.providers["coast"] = key + "-coast"
+
+    def hours(self, max_hours=None):
+        """Every forecast hour to fetch."""
+        m = min(max_hours or self.max_hours, self.max_hours)
+        return list(range(0, m + 1)) if self.hourly else forecast_hours(m)
+
+    def common(self, hours):
+        """The hours every model's files have (3-hourly, then 6-hourly)."""
+        keep = set(forecast_hours(self.max_hours))
+        return [h for h in hours if h in keep]
+
+
+ECMWF = Spec(
+    "ecmwf", "ECMWF", "ecmwf-0p1",
+    {layer: (units, scale) for layer, (_, _, units, scale) in ecmwf.LAYERS.items()},
+    ecmwf.CREDITS,
+    {
+        "world": "ECMWF IFS averaged to %d degree(s), every 6 hours. For an "
+                 "overview only: coasts, headlands and small features are not in it.",
+        "band": "ECMWF IFS at 0.5 degrees (about 55 km), every 3 hours for 2 days, "
+                "then every 6 hours. Coastal detail is in the coast squares.",
+        "coast": "ECMWF IFS at 0.1 degrees (about 9 km). Points that straddle the "
+                 "coast mix land and sea, so wind right at the shore can read light; "
+                 "waves on such points are taken from the open sea next to them.",
+    },
+    168, world=True, band_stride=5, coast="mask",
+    index_names=("index.json", "ecmwf-0p1.json"),
+)
+
+GFS = Spec(
+    "gfs", "GFS", "gfs",
+    dict(WIND, **WAVES), GFS_CREDITS,
+    {
+        "world": "GFS averaged to %d degree(s), every 6 hours. For an overview "
+                 "only: coasts, headlands and small features are not in it.",
+        "band": "GFS at 0.5 degrees (about 55 km), every 3 hours for 2 days, then "
+                "every 6 hours. A second opinion beside ECMWF, and the backup "
+                "when ECMWF is late. Gusts are the gust at that moment.",
+    },
+    168, world=True, band_stride=2,
+)
+
+ICON_EU = Spec(
+    "icon", "ICON-EU", "icon-eu", WIND, ICON_CREDITS,
+    {"coast": "DWD ICON-EU at 0.0625 degrees (about 7 km), every 3 hours for 2 "
+              "days, then every 6 hours to 5 days. Wind and gusts only: waves "
+              "come from ECMWF or GFS."},
+    120, coast="list",
+)
+
+AROME = Spec(
+    "arome", "AROME", "arome", WIND, AROME_CREDITS,
+    {"coast": "Meteo-France AROME at 0.025 degrees (about 2.5 km), about 2 days "
+              "ahead. Wind and gusts only: waves come from ECMWF or GFS."},
+    48, coast="list", hourly=True,
+)
+
+SPECS = {s.key: s for s in (ECMWF, GFS, ICON_EU, AROME)}
+
+COAST_LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "coast_squares.txt")
+
+
+def listed_coast_squares(g, path=COAST_LIST):
+    """(name, south, west) of each listed coast square wholly inside [g]."""
+    with open(path) as f:
+        names = [line.strip() for line in f if line.strip() and not line.startswith("#")]
+    for name in names:
+        south, west = grid.parse_square(name)
+        if g.covers(south, west, 1):
+            yield name, south, west

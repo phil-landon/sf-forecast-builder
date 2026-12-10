@@ -3,6 +3,10 @@
 # for ECMWF's coast squares), ready to publish as the site
 # "<prefix>-<site>-maps" (coast: "<prefix>-ecmwf-coast").
 #
+# Every model also gets the common map files (python -m forecast_builder,
+# see forecast_builder/models.py) in maps/: GFS world files and band
+# tiles; ICON-EU and AROME coast squares in coast/ on their own site.
+#
 #   scripts/build_model.sh MODEL [--quick]
 #
 # MODEL is gfs, ecmwf, icon or arome. --quick makes a few hours and a
@@ -18,6 +22,8 @@ case "$site" in
   *) echo "unknown model $site" >&2; exit 2 ;;
 esac
 areas="${AREAS:-solent}"
+# ICON-EU: the packs, tiles and map files share one download of each field.
+if [ "$model" = icon-eu ]; then export ICON_EU_CACHE="${ICON_EU_CACHE:-$(mktemp -d)}"; fi
 out="out/$site"
 say() { if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$1" >> "$GITHUB_OUTPUT"; fi; }
 
@@ -52,18 +58,37 @@ if [ "$model" != arome ]; then
   python3 packs/build_world_tiles.py "$out/tiles" --model "$model" --run "$run" "${tiles[@]}"
 fi
 
-# ECMWF 0.1 degree world files, band tiles and coast squares
-if [ "$model" = ecmwf ]; then
-  tmp=$(mktemp -d)
-  if [ -n "$quick" ]; then fine=(--hours 6 --band n50w005 --coast n50w002); else fine=(--workers 6); fi
-  python3 -m forecast_builder "$tmp" --run "$run" "${fine[@]}"
-  mv "$tmp/main" "$out/maps"
-  rm -rf out/ecmwf-coast; mkdir -p out/ecmwf-coast
-  mv "$tmp/coast/coast" out/ecmwf-coast/coast
-  cp packs/site/_headers out/ecmwf-coast/
-  printf '{"model":"ecmwf","run":"%s"}\n' "$run_iso" > out/ecmwf-coast/run.json
-  rm -rf "$tmp"
+# Map files: ECMWF 0.1 degree world files, band tiles and coast squares;
+# GFS world files and band tiles; ICON-EU and AROME coast squares.
+tmp=$(mktemp -d)
+if [ -n "$quick" ]; then
+  fine=(--hours 6 --band n50w005 --coast n50w002)
+  [ "$model" = arome ] && fine=(--hours 3 --coast n50w002,n43e005)
+else
+  fine=(--workers 6)
 fi
+coast_base="../coast/"
+if [ "$model" = ecmwf ] && [ -n "${SITE_PREFIX:-}" ]; then
+  coast_base="https://${SITE_PREFIX}-ecmwf-coast.pages.dev/coast/"
+fi
+if python3 -m forecast_builder "$tmp" --model "$site" --run "$run" --coast-base "$coast_base" "${fine[@]}"; then
+  mv "$tmp/main" "$out/maps"
+  if [ "$model" = ecmwf ]; then
+    rm -rf out/ecmwf-coast; mkdir -p out/ecmwf-coast
+    mv "$tmp/coast/coast" out/ecmwf-coast/coast
+    cp packs/site/_headers out/ecmwf-coast/
+    printf '{"model":"ecmwf","run":"%s"}\n' "$run_iso" > out/ecmwf-coast/run.json
+  elif [ -d "$tmp/coast/coast" ]; then
+    mv "$tmp/coast/coast" "$out/coast"
+  fi
+elif [ "$model" = ecmwf ]; then
+  echo "ECMWF map files failed" >&2; exit 1
+else
+  # The other models' map files are new and no app relies on them yet:
+  # publish the packs and tiles without them rather than keep the old run.
+  echo "::warning::$model map files failed; publishing packs and tiles without them"
+fi
+rm -rf "$tmp"
 
 cp packs/site/_headers "$out/"
 # run.json goes in last: it says the whole site is from this run.
