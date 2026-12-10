@@ -88,7 +88,8 @@ class Spec:
 
 ECMWF = Spec(
     "ecmwf", "ECMWF", "ecmwf-0p1",
-    {layer: (units, scale) for layer, (_, _, units, scale) in ecmwf.LAYERS.items()},
+    dict({layer: (units, scale) for layer, (_, _, units, scale) in ecmwf.LAYERS.items()},
+         **CURRENTS),
     ecmwf.CREDITS,
     {
         "world": "ECMWF IFS averaged to %d degree(s), every 6 hours. For an "
@@ -113,7 +114,7 @@ GFS = Spec(
                 "every 6 hours. A second opinion beside ECMWF, and the backup "
                 "when ECMWF is late. Gusts are the gust at that moment; rain "
                 "is the average since the previous time. Ocean currents, when "
-                "present, are Copernicus Marine's (they leave out the tide).",
+                "present, are Copernicus Marine's (tide included).",
     },
     168, world=True, band_stride=2,
 )

@@ -119,7 +119,7 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
 
     def credits_now():
         """The model's credits, plus any for data from elsewhere that went
-        into the files (GFS's backup currents)."""
+        into the files (Copernicus Marine's currents)."""
         extra = source.extra_credits() if hasattr(source, "extra_credits") else []
         return spec.credits + [c for c in extra if c not in spec.credits]
 
@@ -171,6 +171,11 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
             log("  %s: %d of %d forecast times missing" % (layer, len(hours) - got[layer], len(hours)))
     log("%s: downloaded and decoded %d forecast times in %.0f s on %r" % (
         spec.model, len(hours), time.time() - t0, g))
+    currents = getattr(source, "currents", None)
+    if currents is not None and "current_u" in spec.layers:
+        # A notice, so the check run's summary shows it.
+        log("::notice::%s: Copernicus Marine currents (with the tide) at %d of %d times" % (
+            spec.model, currents.times, len(hours)))
 
     def layers_for(south, west, size, stride, keep):
         out_grid = {"lat0": float(south), "lon0": float(west), "dlat": g.step * stride,
@@ -178,7 +183,7 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
         out = []
         for layer, (units, scale) in spec.layers.items():
             if not got[layer]:
-                continue  # none at all this run (GFS without its backup currents)
+                continue  # none at all this run (GFS without Copernicus currents)
             c = g.cut(cubes[layer], south, west, size, stride)[keep]
             out.append((layer, units, scale, dict(out_grid, rows=c.shape[1], cols=c.shape[2]), c))
         return out

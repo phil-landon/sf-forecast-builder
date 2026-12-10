@@ -161,3 +161,82 @@ def test_a_stuck_service_is_given_up_on():
     assert c.at(dt.datetime(2026, 12, 10, 3)) is None and c.failed
     assert "no answer" in logs[0]
     stuck.set()
+
+
+def test_reads_the_totals_with_the_tide_by_default():
+    assert "merged-uv" in copernicus.DATASET
+    assert copernicus.variables(copernicus.DATASET) == ("utotal", "vtotal")
+    assert copernicus.variables("cmems_mod_glo_phy_anfc_0.083deg_PT1H-m") == ("uo", "vo")
+
+
+def test_to_grid_on_a_fine_grid_keeps_the_nearest_point():
+    # A narrow tidal channel: one strong point among weak ones keeps its
+    # speed on a grid finer than 0.2 degrees, not averaged away.
+    v = field()
+    v[130, 180] = 2.0  # 50 N, 0 E
+    g = grid.Grid(45, -5, 0.1, 101, 101)
+    out = copernicus.to_grid(v, LATS, LONS, g)
+    assert out[g.points(5.0), g.points(5.0)] == pytest.approx(2.0)  # 50 N, 0 E
+    assert out[g.points(5.0), g.points(4.0)] == pytest.approx(0.4)  # 50 N, 1 W
+
+
+def test_ecmwf_source_takes_copernicus_currents_over_its_own(monkeypatch):
+    from forecast_builder import ecmwf
+
+    times = []
+
+    def opener(t):
+        times.append(t)
+        return field(0.6), field(-0.3), LATS, LONS
+
+    g = grid.Grid.world(1.0)
+    s = ecmwf.Source(RUN, currents=copernicus.Currents(g, opener=opener))
+    own = np.full((g.rows, g.cols), 0.05, np.float32)  # ECMWF's, no tide
+    monkeypatch.setattr(s, "field", lambda stream, names, hour: own)
+    monkeypatch.setattr(s, "rain", lambda hour: None)
+    out = s.fields(6)
+    assert times == [dt.datetime(2026, 12, 10, 6)]
+    assert float(out["current_u"][130, 180]) == pytest.approx(0.6)
+    assert float(out["current_v"][130, 180]) == pytest.approx(-0.3)
+    assert float(out["wind_u"][130, 180]) == pytest.approx(0.05)
+    assert s.extra_credits() == copernicus.CREDITS
+
+
+def test_ecmwf_has_no_currents_when_copernicus_fails(monkeypatch):
+    from forecast_builder import ecmwf
+
+    def opener(t):
+        raise RuntimeError("service down")
+
+    g = grid.Grid.world(1.0)
+    s = ecmwf.Source(RUN, currents=copernicus.Currents(
+        g, opener=opener, log=lambda *_: None, retry_after=0))
+    asked = []
+
+    def field(stream, names, hour):
+        asked.append(names)
+        return np.full((g.rows, g.cols), 0.05, np.float32)
+
+    monkeypatch.setattr(s, "field", field)
+    monkeypatch.setattr(s, "rain", lambda hour: None)
+    out = s.fields(6)
+    assert "current_u" not in out and "current_v" not in out
+    assert ("sve",) not in asked  # ECMWF's own (tide-free) are never read
+    assert s.extra_credits() == []
+    # The ECMWF files still have room for currents.
+    assert "current_u" in models.ECMWF.layers
+
+
+def test_ecmwf_without_credentials_has_no_current_source(monkeypatch):
+    from forecast_builder import ecmwf
+
+    monkeypatch.delenv(copernicus.USER_VAR, raising=False)
+    s = ecmwf.Source(RUN)
+    assert s.currents is None and s.extra_credits() == []
+
+
+def test_currents_count_the_times_they_served():
+    c = copernicus.Currents(gfs.GRID, opener=lambda t: (field(0.1), field(0.1), LATS, LONS))
+    c.at(dt.datetime(2026, 12, 10, 3))
+    c.at(dt.datetime(2026, 12, 10, 6))
+    assert c.times == 2
