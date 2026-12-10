@@ -140,6 +140,7 @@ class Currents:
         self.retry_after, self.time_limit = retry_after, time_limit
         self.failed = False
         self.used = False
+        self.times = 0  # forecast times with currents, for the run's log
         self._lock = threading.Lock()
 
     def at(self, time):
@@ -163,7 +164,9 @@ class Currents:
         if got is None:
             return None
         u, v, lats, lons = got
-        self.used = True
+        with self._lock:
+            self.used = True
+            self.times += 1
         return to_grid(u, lats, lons, self.grid), to_grid(v, lats, lons, self.grid)
 
     def _limited(self, time):
