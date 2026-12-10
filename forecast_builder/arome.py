@@ -149,11 +149,17 @@ class Source:
                     self._layout = "grouped"
                 else:
                     self._layout = "none"
+                    print("  AROME: no files for run %s at %s or %s" % (
+                        _stamp(self.run), hour_url(self.run, 0), group_url(self.run, *GROUPS[0])))
         return None if self._layout == "none" else self._layout
 
     def _load(self, address):
         """{hour: {layer: values}} from one file."""
         found = messages(address, self._read)
+        if found and not any(prod in WANTED.values() for prod, _, _ in found):
+            # Say what the file holds, so a change of codes is easy to spot.
+            print("  AROME: no wind in %s; it holds %s" % (
+                address.rsplit("/", 1)[-1], sorted({str(p) for p, _, _ in found})[:40]))
         per_hour = {}
         for prod, a, b in found or []:
             name = next((k for k, v in WANTED.items() if v == prod), None)
