@@ -1,23 +1,21 @@
 # Builds and publishes every model's forecast files, one site per model:
 #
-#   <prefix>-gfs-maps     GFS regional packs and 0.25 degree world tiles
-#   <prefix>-ecmwf-maps   ECMWF regional packs, 0.25 degree world tiles and
-#                         the 0.1 degree world files and band tiles (maps/)
+#   <prefix>-gfs-maps     GFS world files and 0.5 degree band tiles (maps/)
+#   <prefix>-ecmwf-maps   ECMWF 0.1 degree world files and band tiles (maps/)
 #   <prefix>-ecmwf-coast  ECMWF 0.1 degree coast squares
-#   <prefix>-icon-maps    ICON-EU regional packs and European tiles
-#   <prefix>-arome-maps   AROME regional packs
+#   <prefix>-icon-maps    ICON-EU coast squares (maps/ and coast/)
+#   <prefix>-arome-maps   AROME coast squares (maps/ and coast/)
 #   <prefix>-cmems-glo-maps  Copernicus Marine global currents (world
 #                         files, band tiles, coast squares)
 #   <prefix>-cmems-nws-maps, -cmems-ibi-maps, -cmems-med-maps  Copernicus
 #                         Marine regional currents (coast squares)
 #
-# Each site has packs/<area>/..., tiles/... and run.json (the run it holds).
+# Each site has maps/ (and coast/) and run.json (the run it holds).
 # A model whose newest run is already online is skipped. A model that fails
 # is not published, so its site keeps the last good run.
 #
 # Settings: secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID;
-# variables SITE_PREFIX (for example "sf") and, optionally, PACK_AREAS
-# (default "solent"). Without them everything is built, nothing published.
+# variable SITE_PREFIX (for example "sf"). Without them everything is built, nothing published.
 # Secrets COPERNICUSMARINE_SERVICE_USERNAME and _PASSWORD (a free
 # Copernicus Marine account) are needed for the cmems-* sites.
 # Scheduled runs only happen while the repository is public (free minutes).
@@ -68,7 +66,6 @@ jobs:
         model: [gfs, ecmwf, icon, arome, cmems-glo, cmems-nws, cmems-ibi, cmems-med]
     env:
       SITE_PREFIX: ${{ vars.SITE_PREFIX }}
-      AREAS: ${{ vars.PACK_AREAS || 'solent' }}
       RUN: ${{ inputs.run }}
       MODELS: ${{ inputs.models }}
       REBUILD: ${{ inputs.rebuild && '1' || '' }}

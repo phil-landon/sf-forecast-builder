@@ -1,5 +1,5 @@
-"""Tests for the regional forecast packs and the 0.25 degree world tiles
-(packs/). Needs numpy, scipy and eccodes."""
+"""Tests for the older pack code still used by the map files
+(packs/build_forecast_pack.py: ICON-EU reader and regridder). Needs numpy, scipy and eccodes."""
 
 import datetime as dt
 import os
@@ -70,32 +70,6 @@ class IconEuTest(unittest.TestCase):
 
     def test_provider_is_registered(self):
         self.assertIn("icon-eu", self.bfp.PROVIDERS)
-
-
-class IconTilesTest(unittest.TestCase):
-    def test_tiles_lie_inside_the_grid_and_line_up(self):
-        import build_world_tiles as bwt
-        s0, n0, w0, e0 = bwt.IconEu.domain
-        rows = int(round((n0 - s0) / bwt.ICON_STEP)) + 1
-        cols = int(round((e0 - w0) / bwt.ICON_STEP)) + 1
-        sea = np.ones((rows, cols), bool)
-        tiles = list(bwt.icon_tiles(sea))
-        names = {t[0] for t in tiles}
-        self.assertIn("n50w005", names)       # the Channel
-        self.assertNotIn("n25w005", names)    # south of the grid
-        self.assertNotIn("n70w005", names)    # north of 70.5 N
-        self.assertNotIn("n50w025", names)    # west of 23.5 W
-        n = int(round(bwt.TILE_DEG / bwt.ICON_STEP)) + 1
-        for name, south, west, r0, c0 in tiles:
-            self.assertAlmostEqual(s0 + r0 * bwt.ICON_STEP, south)
-            self.assertAlmostEqual(w0 + c0 * bwt.ICON_STEP, west)
-            self.assertLessEqual(r0 + n, rows)
-            self.assertLessEqual(c0 + n, cols)
-        # An all-land tile is left out.
-        land = sea.copy()
-        _, _, _, r0, c0 = next(t for t in tiles if t[0] == "n50w005")
-        land[r0:r0 + n, c0:c0 + n] = False
-        self.assertNotIn("n50w005", {t[0] for t in bwt.icon_tiles(land)})
 
 
 class PackHelpersTest(unittest.TestCase):
