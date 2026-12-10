@@ -18,7 +18,7 @@ on real runs (9 and 10 December 2026):
 | ECMWF IFS (`--model ecmwf`) | 97 / 31 KB a time | 2,186 tiles, 17 KB (`h168`), 8 KB (`h48`) | 10,814 at 0.1 degrees (about 9 km), 13 KB | 7 days | about 2 min |
 | NOAA GFS (`gfs`) | 94 / 31 KB a time | 2,161 tiles, 16 KB / 8 KB | none | 7 days | under 1 min |
 | DWD ICON-EU (`icon`) | none | none | 1,228 at 0.0625 degrees (about 7 km), 16 KB; wind and gusts only | 5 days | under 1 min |
-| Meteo-France AROME (`arome`) | none | none | squares in 37.5 to 55.4 N, 12 W to 16 E at 0.025 degrees (about 2.5 km); wind and gusts only; plus an hourly version `<square>.s1.sfwx.gz` | about 2 days | |
+| Meteo-France AROME (`arome`) | none | none | 243 squares in 37.5 to 55.4 N, 12 W to 16 E at 0.025 degrees (about 2.5 km), 56 KB; wind and gusts only; plus an hourly version `<square>.s1.sfwx.gz`, 158 KB | 2 days | about 2.5 min |
 
 The coast squares of ICON-EU and AROME are the ECMWF list
 (`forecast_builder/coast_squares.txt`, from ECMWF's land-sea mask) cut to
