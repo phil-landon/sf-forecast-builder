@@ -108,7 +108,9 @@ def _open(region, time, state):
         except Exception as e:  # unknown name: try the next
             last_error = e
             continue
-        state["dataset"] = name
+        if state.get("dataset") != name:
+            state["dataset"] = name
+            print("::notice::%s: reading %s" % (region.key, name))
         try:
             if ds.sizes.get("time", 0) == 0:
                 return None
