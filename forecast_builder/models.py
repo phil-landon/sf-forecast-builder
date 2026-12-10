@@ -17,9 +17,9 @@ of file it gets and on what grid:
 Times are the same for every model: every 3 hours to 48 hours, then
 every 6 hours. AROME's coast squares come in a second version with every
 hour as well (".s1"), because hour-by-hour changes such as sea breezes
-are what it is good at. The Copernicus currents (cmems.py) have one
-version of each coast square, every hour to 48 hours and then 3- or
-6-hourly, because the tide turns within hours.
+are what it is good at. The Copernicus currents (cmems.py) have every
+hour in their band tiles and coast squares, for the whole week, because
+the tide turns within hours on every day.
 
 Coast squares are 1 x 1 degree squares with sea and land within one
 square of them. ECMWF picks them with its own land-sea mask; ICON-EU and
@@ -66,16 +66,14 @@ class Spec:
 
     def __init__(self, key, model, provider, layers, credits, notes, max_hours,
                  world=False, band_stride=None, coast=None, hourly=False,
-                 index_names=("index.json",), hourly_to=None, coast_every_hour=False):
+                 index_names=("index.json",), every_hour=False):
         self.key, self.model, self.provider = key, model, provider
         self.layers, self.credits, self.notes = layers, credits, notes
         self.max_hours, self.world, self.band_stride = max_hours, world, band_stride
         self.coast, self.hourly, self.index_names = coast, hourly, index_names
-        # Every hour up to [hourly_to] hours, then the usual times.
-        self.hourly_to = hourly_to
-        # One coast square version holding every hour (instead of a
-        # common one plus ".s1").
-        self.coast_every_hour = coast_every_hour
+        # Every hour in every band tile and coast square (one version),
+        # instead of the common times plus an hourly ".s1" version.
+        self.every_hour = every_hour
         # Each kind of file names its own provider, so a reader can tell
         # them apart (and rank their grids) from the file alone.
         self.providers = {}
@@ -89,15 +87,15 @@ class Spec:
     def hours(self, max_hours=None):
         """Every forecast hour to fetch."""
         m = min(max_hours or self.max_hours, self.max_hours)
-        if self.hourly:
+        if self.hourly or self.every_hour:
             return list(range(0, m + 1))
-        if self.hourly_to:
-            first = list(range(0, min(self.hourly_to, m) + 1))
-            return first + [h for h in forecast_hours(m) if h > first[-1]]
         return forecast_hours(m)
 
     def common(self, hours):
-        """The hours every model's files have (3-hourly, then 6-hourly)."""
+        """The hours every model's files have (3-hourly, then 6-hourly);
+        all of them for models with [every_hour]."""
+        if self.every_hour:
+            return list(hours)
         keep = set(forecast_hours(self.max_hours))
         return [h for h in hours if h in keep]
 
@@ -150,21 +148,20 @@ AROME = Spec(
     48, coast="list", hourly=True,
 )
 
-CURRENT_NOTE = ("Currents: ocean circulation plus tide (no wave drift), every hour for "
-                "2 days, then every 3 hours to 2 days and every 6 hours after.")
+CURRENT_NOTE = "Currents: ocean circulation plus tide (no wave drift), every hour."
 
 
 def _currents(key, notes, **kw):
     r = cmems.REGIONS[key]
     return Spec(key, "Copernicus Marine " + r.name, key, dict(CURRENTS), r.credits,
-                notes, 168, coast="list", hourly_to=48, coast_every_hour=True, **kw)
+                notes, 168, coast="list", every_hour=True, **kw)
 
 
 CMEMS_GLO = _currents("cmems-glo", {
     "world": "Copernicus Marine global ocean forecast averaged to %d degree(s), every "
              "6 hours. For an overview only.",
-    "band": "Copernicus Marine global ocean forecast at 0.5 degrees, every 3 hours for "
-            "2 days, then every 6 hours. Ocean circulation plus tide.",
+    "band": "Copernicus Marine global ocean forecast at 0.5 degrees, every hour. "
+            "Ocean circulation plus tide.",
     "coast": "Copernicus Marine global ocean forecast at 1/12 degree (about 9 km). "
              + CURRENT_NOTE,
 }, world=True, band_stride=6)

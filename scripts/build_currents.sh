@@ -61,9 +61,9 @@ import json, sys
 site, maps = sys.argv[1], sys.argv[2]
 i = json.load(open(maps + "/index.json"))
 squares = len(json.load(open(maps + "/coast.json"))["squares"]) if i.get("coastFile") else 0
-print("::notice::%s: %d coast squares, %d band tiles, %d world times, hours %s to %s, average coast square %.0f KB"
-      % (site, squares, len(i["bandTiles"]), len(i["worldHours"]), (i["coastHours"] or i["hours"])[0],
-         (i["coastHours"] or i["hours"])[-1], i["averageBytes"].get("coast", 0) / 1024))
+print("::notice::%s: %d coast squares, %d band tiles, %d world times, hours %s to %s (%d times), average coast square %.0f KB"
+      % (site, squares, len(i["bandTiles"]), len(i["worldHours"]), i["hours"][0],
+         i["hours"][-1], len(i["hours"]), i["averageBytes"].get("coast", 0) / 1024))
 PY
 if [ -d "$tmp/coast/coast" ]; then mv "$tmp/coast/coast" "$out/coast"; fi
 rm -rf "$tmp"

@@ -85,7 +85,6 @@ written as `ecmwf-0p1.json`.
 | `worldHours`, `worldDegrees` | the world files: `world/r<degrees>/f<hour>.sfwx.gz`; empty when the model has none |
 | `bandDegrees`, `bandStep`, `bandVersions`, `bandTiles` | the band tiles: `band/<tile>.h<version>.sfwx.gz`, each version holding the hours up to it; `null` or empty when the model has none |
 | `coastStep`, `coastFile`, `coastBase` | the coast squares: their names are in `coastFile` (`coast.json`, `"squares"`), each at `<coastBase><square>.sfwx.gz`; `coastBase` is an address, or a path relative to the index |
-| `coastHours` | the forecast hours in the coast squares when they differ from `hours` (Copernicus currents: every hour to 48, then as `hours`); otherwise null |
 | `coastVersions` | extra versions of every coast square, by name, with their hours: AROME has `"s1"` (every hour), at `<coastBase><square>.s1.sfwx.gz` |
 | `area` | the model grid's south, north, west and east edges |
 | `averageBytes` | average gzipped size of each kind of file (`world.r1`, `band.h168`, `coast`, `coast.s1`, ...) |

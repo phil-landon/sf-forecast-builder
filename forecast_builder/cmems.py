@@ -17,6 +17,8 @@ since it moves only the top few centimetres and a boat's speeds already
 allow for the waves. The regional forecasts have the tide in their own
 surface currents (uo/vo, instantaneous). They are moved to a regular grid
 by taking the nearest point, so narrow tidal channels keep their speed.
+Every hour of the week is kept: the tide turns within hours on every
+day, and its part of the current stays as good days ahead.
 
 Copernicus Marine data is free, including for commercial use, with
 credit. It needs a (free) account: COPERNICUSMARINE_SERVICE_USERNAME and
@@ -77,6 +79,10 @@ REGIONS = {r.key: r for r in (
             "cmems_mod_med_phy-cur_anfc_4.2km-2D_PT15M-i"],
            ("uo",), ("vo",), box(30.2, 45.96, -17.28, 36.28, 0.04)),
 )}
+
+# What the toolbox says when a time is past the end of the forecast (the
+# Mediterranean one reaches about 5 days ahead): left out quietly.
+PAST_THE_END = "exceed the dataset coordinates"
 
 # Longest wait for one time; past it the time is tried once more, then
 # left out.
@@ -158,6 +164,8 @@ class Source:
                 got = self._limited(time)
                 break
             except Exception as e:  # network or service trouble
+                if PAST_THE_END in str(e):
+                    break  # the forecast stops before this time: nothing to try
                 if attempt == 0:
                     time_mod.sleep(self.retry_after)
                     continue
