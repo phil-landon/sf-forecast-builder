@@ -45,6 +45,7 @@ AROME_CREDITS = [
 WAVES = {"wave_height": ("m", 0.1), "wave_period": ("s", 0.5), "wave_from": ("deg", 5.0)}
 WIND = {"wind_u": ("m/s", 0.1), "wind_v": ("m/s", 0.1), "gust": ("m/s", 0.2)}
 RAIN = {"rain": ("mm/h", 0.1)}
+CURRENTS = {"current_u": ("m/s", 0.05), "current_v": ("m/s", 0.05)}
 
 
 def forecast_hours(max_hours=168):
@@ -104,14 +105,15 @@ ECMWF = Spec(
 
 GFS = Spec(
     "gfs", "GFS", "gfs",
-    dict(WIND, **RAIN, **WAVES), GFS_CREDITS,
+    dict(WIND, **RAIN, **WAVES, **CURRENTS), GFS_CREDITS,
     {
         "world": "GFS averaged to %d degree(s), every 6 hours. For an overview "
                  "only: coasts, headlands and small features are not in it.",
         "band": "GFS at 0.5 degrees (about 55 km), every 3 hours for 2 days, then "
                 "every 6 hours. A second opinion beside ECMWF, and the backup "
                 "when ECMWF is late. Gusts are the gust at that moment; rain "
-                "is the average since the previous time.",
+                "is the average since the previous time. Ocean currents, when "
+                "present, are Copernicus Marine's (they leave out the tide).",
     },
     168, world=True, band_stride=2,
 )

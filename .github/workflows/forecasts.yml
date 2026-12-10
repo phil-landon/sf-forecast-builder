@@ -14,6 +14,8 @@
 # Settings: secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID;
 # variables SITE_PREFIX (for example "sf") and, optionally, PACK_AREAS
 # (default "solent"). Without them everything is built, nothing published.
+# Optional secrets COPERNICUSMARINE_SERVICE_USERNAME and _PASSWORD (a free
+# Copernicus Marine account) add backup ocean currents to the GFS files.
 # Scheduled runs only happen while the repository is public (free minutes).
 
 name: Forecasts
@@ -65,6 +67,10 @@ jobs:
       RUN: ${{ inputs.run }}
       MODELS: ${{ inputs.models }}
       REBUILD: ${{ inputs.rebuild && '1' || '' }}
+      # Backup ocean currents in the GFS files (forecast_builder/copernicus.py);
+      # without them GFS is built without currents.
+      COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
+      COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
