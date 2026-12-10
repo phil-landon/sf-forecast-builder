@@ -17,28 +17,26 @@ class FakeSource:
     land box (40-45 N, 10 W-0) where waves are missing."""
 
     def __init__(self, missing_hours=()):
+        self.grid = grid.GLOBAL
         lat = np.linspace(-90, 90, grid.ROWS, dtype=np.float32)[:, None]
         self.lat = np.repeat(lat, grid.COLS, axis=1)
         self.land = np.zeros((grid.ROWS, grid.COLS), bool)
         self.land[1300:1350, 1700:1800] = True
         self.missing_hours = set(missing_hours)
 
-    def land_mask(self):
-        return self.land
+    def sea(self):
+        return ~self.land
 
-    def field(self, stream, names, hour):
+    def fields(self, hour):
         if hour in self.missing_hours:
-            return None
-        n = names[0]
-        if n == "10u":
-            return self.lat / 10 + hour
-        if n == "10v":
-            return np.full_like(self.lat, 2.0)
-        if n == "10fg":
-            return np.full_like(self.lat, 9.0)
-        if n == "mwd":
-            return np.where(self.land, np.nan, 270.0).astype(np.float32)
-        return np.where(self.land, np.nan, 1.5).astype(np.float32)
+            return {}
+        waves = np.where(self.land, np.nan, 1.5).astype(np.float32)
+        out = {"wind_u": self.lat / 10 + hour, "wind_v": np.full_like(self.lat, 2.0),
+               "wave_height": waves, "wave_period": waves.copy(),
+               "wave_from": np.where(self.land, np.nan, 270.0).astype(np.float32)}
+        if hour:
+            out["gust"] = np.full_like(self.lat, 9.0)
+        return out
 
 
 @pytest.fixture(scope="module")
@@ -70,7 +68,12 @@ def test_index(built):
     assert index["worldHours"] == [0, 6]
     assert index["bandTiles"] == ["n40w010", "n50w005"]
     with open(out / "main" / "ecmwf-0p1.json") as f:
-        assert json.load(f)["format"] == build.FORMAT
+        old = json.load(f)
+    with open(out / "main" / "index.json") as f:
+        assert json.load(f) == old  # same index under both names
+    assert old["format"] == build.FORMAT and old["provider"] == "ecmwf-0p1"
+    assert old["providers"] == {"world": "ecmwf-map", "band": "ecmwf-band", "coast": "ecmwf-coast"}
+    assert old["bandStep"] == 0.5 and old["coastStep"] == 0.1 and old["coastVersions"] == {}
     with open(out / "main" / "coast.json") as f:
         assert json.load(f)["squares"] == ["n39w001", "n45w010"]
     assert "ECMWF" in index["credits"][0]

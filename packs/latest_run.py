@@ -11,7 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.dirname(HERE))
 
-HOURS = {"gfs": 120, "icon-eu": 120, "arome": 48}
+HOURS = {"gfs": 168, "icon-eu": 120, "arome": 48}
 
 
 def latest(model):

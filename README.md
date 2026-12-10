@@ -1,27 +1,35 @@
 # Forecast builder
 
-Cuts ECMWF's free open-data wind and wave forecast into small static files
-that a map app can download and use offline.
+Cuts free open-data wind and wave forecasts from four weather models into
+small static files that a map app can download and use offline. Every
+model is cut the same way, into up to three kinds of file:
 
-ECMWF publishes its IFS forecast free under CC BY 4.0. Since the
-20 October 2026 06 UTC run this includes the full 0.1 degree (about 9 km)
-grid. This tool downloads only the six fields it needs from each run
-(10 m wind both ways, gusts, significant wave height, peak wave period and
-mean wave direction), using HTTP range requests, and writes three kinds of
-file:
+| Files | What | Times |
+| --- | --- | --- |
+| **World** (`main/world/r1/f006.sfwx.gz`, `r2/`) | whole world, one file per time, 1 and 2 degrees (means of the model's squares); wind and waves only | every 6 h |
+| **Band tiles** (`main/band/n50w005.h168.sfwx.gz`, `.h48`) | 5 x 5 degree tiles with sea, 0.5 degrees, for the area round a route | every 3 h to 48 h, then every 6 h |
+| **Coast squares** (`coast/coast/n50w002.sfwx.gz`) | 1 x 1 degree squares with sea and land within one square, at the model's full grid | as the band tiles |
 
-| Files | Grid | Times | Typical size |
-| --- | --- | --- | --- |
-| **World** (`main/world/r1/f006.sfwx.gz`, `r2/`): whole world, one file per time | 1 degree and 2 degrees, means of the 0.1 degree squares; wind and waves only | every 6 h to 7 days | about 97 KB (1 degree), 31 KB (2 degrees) per time |
-| **Band tiles** (`main/band/n50w005.h168.sfwx.gz`): 5 x 5 degree tiles with sea | 0.5 degrees | every 3 h to 48 h, then every 6 h to 168 h | about 17 KB (`h168`), 8 KB (`h48`) |
-| **Coast squares** (`coast/coast/n50w002.sfwx.gz`): 1 x 1 degree squares with sea and land within one square | 0.1 degrees | as the band tiles | about 13 KB |
+Which model gets what (`forecast_builder/models.py`), with sizes measured
+on real runs (9 and 10 December 2026):
 
-Plus two index files in `main/`: `ecmwf-0p1.json` (the run, times, band
-tile names, average sizes, credits) and `coast.json` (coast square names).
-The index is written last, so a reader never sees a new index before its
-files. Names give the south-west corner: `n50w005` is 50 N, 5 W.
+| Model | World | Band tiles | Coast squares | Ahead | Run time |
+| --- | --- | --- | --- | --- | --- |
+| ECMWF IFS (`--model ecmwf`) | 97 / 31 KB a time | 2,186 tiles, 17 KB (`h168`), 8 KB (`h48`) | 10,814 at 0.1 degrees (about 9 km), 13 KB | 7 days | about 2 min |
+| NOAA GFS (`gfs`) | 94 / 31 KB a time | 2,161 tiles, 16 KB / 8 KB | none | 7 days | under 1 min |
+| DWD ICON-EU (`icon`) | none | none | 1,228 at 0.0625 degrees (about 7 km), 16 KB; wind and gusts only | 5 days | under 1 min |
+| Meteo-France AROME (`arome`) | none | none | squares in 37.5 to 55.4 N, 12 W to 16 E at 0.025 degrees (about 2.5 km); wind and gusts only; plus an hourly version `<square>.s1.sfwx.gz` | about 2 days | |
 
-About 2,000 band tiles and 10,700 coast squares are made per run. `main/`
+The coast squares of ICON-EU and AROME are the ECMWF list
+(`forecast_builder/coast_squares.txt`, from ECMWF's land-sea mask) cut to
+each model's area, so every model's squares have the same names.
+
+Each run also writes, in `main/`, `index.json` (the run, times, which
+files exist, average sizes, credits, and `coastBase`, where the coast
+squares are published) and, for models with coast squares, `coast.json`
+(their names). ECMWF's index is also written as `ecmwf-0p1.json`. The
+index is written last, so a reader never sees a new index before its
+files. Names give the south-west corner: `n50w005` is 50 N, 5 W. `main/`
 and `coast/` are separate folders so each can go on a static host with a
 file-count limit (for example Cloudflare Pages, 20,000 files).
 
@@ -31,17 +39,30 @@ The file format is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ```
 pip install -r requirements.txt
-python -m forecast_builder OUT_DIR                 # newest complete run, 7 days
+python -m forecast_builder OUT_DIR                 # ECMWF, newest complete run, 7 days
+python -m forecast_builder OUT_DIR --model gfs     # or icon, arome
 python -m forecast_builder OUT_DIR --run 2026-12-09T12 --hours 48
 python -m forecast_builder OUT_DIR --hours 6 --band n50w005 --coast n50w002   # quick try
 ```
 
-A full run downloads about 540 MB, needs about 4 GB of memory, and takes
-about 2 minutes on a 4-core machine (writing about 200 MB of files).
-
-Only the 00 and 12 UTC runs are used: the 06 and 18 UTC runs stop at 90
+A full ECMWF run downloads about 540 MB, needs about 4 GB of memory, and
+takes about 2 minutes on a 4-core machine (writing about 200 MB of files).
+Only its 00 and 12 UTC runs are used: the 06 and 18 UTC runs stop at 90
 hours. The 0.1 degree files appear about 2 hours after the 0.25 degree
 ones, so a run is usually complete about 9 to 10 hours after its time.
+
+Where each model comes from:
+
+- ECMWF: the Google Cloud copy of ECMWF open data, 0.1 degree files with
+  a JSON `.index` per step.
+- GFS: NOAA's copy on Amazon S3, 0.25 degree atmosphere and GFS-Wave
+  files with a text `.idx` per step. GFS gusts are the gust at that
+  moment; ECMWF's and ICON-EU's are the strongest since the previous time.
+- ICON-EU: DWD's open data server (or the Source Cooperative archive),
+  moved from the model's triangles to a regular grid (shared with
+  `packs/build_forecast_pack.py`).
+- AROME: Meteo-France's open data on files.data.gouv.fr, the 0.025 degree
+  "SP1" package, read message by message (the files have no index).
 
 ## Regional packs and 0.25 degree world tiles
 
@@ -82,15 +103,18 @@ setting, `SITE_PREFIX`:
 
 | Site | Holds |
 | --- | --- |
-| `<prefix>-gfs-maps` | `packs/<area>/gfs.sfwx` (and trimmed versions), `tiles/gfs.json` and `tiles/gfs/` |
-| `<prefix>-ecmwf-maps` | `packs/<area>/ecmwf.sfwx`, `tiles/ecmwf.json` and `tiles/ecmwf/`, and `maps/` (the 0.1 degree index, world files and band tiles) |
-| `<prefix>-ecmwf-coast` | `coast/` (the 0.1 degree coast squares) |
-| `<prefix>-icon-maps` | `packs/<area>/icon-eu.sfwx`, `tiles/icon-eu.json` and `tiles/icon-eu/` |
-| `<prefix>-arome-maps` | `packs/<area>/arome.sfwx` |
+| `<prefix>-gfs-maps` | `packs/<area>/gfs.sfwx` (and trimmed versions), `tiles/gfs.json` and `tiles/gfs/`, and `maps/` (index, world files, band tiles): about 13,000 files |
+| `<prefix>-ecmwf-maps` | `packs/<area>/ecmwf.sfwx`, `tiles/ecmwf.json` and `tiles/ecmwf/`, and `maps/` (the 0.1 degree index, world files and band tiles): about 13,000 files |
+| `<prefix>-ecmwf-coast` | `coast/` (the 0.1 degree coast squares): about 10,800 files |
+| `<prefix>-icon-maps` | `packs/<area>/icon-eu.sfwx`, `tiles/icon-eu.json` and `tiles/icon-eu/`, `maps/` (index, `coast.json`) and `coast/`: about 1,700 files |
+| `<prefix>-arome-maps` | `packs/<area>/arome.sfwx`, `maps/` (index, `coast.json`) and `coast/` (two files a square) |
 
 Every site also has `run.json`, the model run it holds. A model whose
 newest run is already online is skipped; a model that fails is not
-published, so its site keeps the last good run. `scripts/build_model.sh`
+published, so its site keeps the last good run. The exception is the
+map files of GFS, ICON-EU and AROME, which are newer: if only they fail,
+the packs and tiles are still published, without them (with a warning in
+the run's log). `scripts/build_model.sh`
 does one model; run it by hand with `--quick` for a fast check.
 
 Settings (Settings > Secrets and variables > Actions):
@@ -107,7 +131,11 @@ every pull request (`.github/workflows/tests.yml`).
 
 ## Data credit
 
-The 0.1 degree files contain ECMWF open data, licensed under CC BY 4.0. Copyright European
+Every file carries its model's credit line in its header: ECMWF (CC BY
+4.0), NOAA (GFS; NOAA does not endorse any product), DWD (ICON-EU, CC BY
+4.0) and Meteo-France (AROME, Licence Ouverte 2.0).
+
+The ECMWF files contain ECMWF open data, licensed under CC BY 4.0. Copyright European
 Centre for Medium-Range Weather Forecasts (ECMWF). ECMWF accepts no
 liability for errors or omissions in the data. The files this tool makes
 are cut down and rounded from ECMWF's forecast. Every file carries the
