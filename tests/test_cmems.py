@@ -1,0 +1,172 @@
+"""Copernicus Marine currents, each forecast on its own (cmems.py), with
+made-up data, so no account or network is needed."""
+
+import datetime as dt
+import gzip
+import json
+import sys
+import types
+
+import numpy as np
+import pytest
+
+from forecast_builder import __main__ as cli
+from forecast_builder import build, cmems, models
+from forecast_builder.sfwx import unpack
+
+RUN = dt.datetime(2026, 12, 10, 0, tzinfo=dt.timezone.utc)
+
+
+def quiet(*_):
+    pass
+
+
+def read(path):
+    with open(path, "rb") as f:
+        return unpack(gzip.decompress(f.read()))
+
+
+def test_four_forecasts_each_its_own_model():
+    for key in ("cmems-glo", "cmems-nws", "cmems-ibi", "cmems-med"):
+        spec = models.SPECS[key]
+        # Only currents: no other model's layers in these files.
+        assert list(spec.layers) == ["current_u", "current_v"]
+        assert spec.providers["coast"] == key + "-coast"
+        assert cli.source_for(key, RUN).region.key == key
+        assert any("Copernicus Marine" in c for c in spec.credits)
+    assert models.CMEMS_GLO.world and models.CMEMS_GLO.band_stride == 6
+    assert not models.CMEMS_NWS.world and not models.CMEMS_NWS.band_stride
+    # ECMWF's and GFS's own layers are untouched by this.
+    assert "current_u" not in models.ICON_EU.layers
+
+
+def test_grids_line_up_with_coast_squares():
+    for key, square in (("cmems-glo", "n50w002"), ("cmems-nws", "n50w002"),
+                        ("cmems-ibi", "n43w009"), ("cmems-med", "n43e005")):
+        g = cmems.REGIONS[key].grid
+        names = [n for n, _, _ in models.listed_coast_squares(g)]
+        assert square in names, key
+        assert g.points(1) in (12, 50, 40, 25)
+    nws = cmems.REGIONS["cmems-nws"].grid
+    assert (nws.south, nws.west) == (46, -16) and nws.north == pytest.approx(62.7)
+
+
+def test_hourly_for_two_days_then_the_usual_times():
+    hours = models.CMEMS_NWS.hours()
+    assert hours[:49] == list(range(49))
+    assert hours[49:52] == [54, 60, 66]
+    assert hours[-1] == 168
+    assert models.CMEMS_NWS.hours(6) == list(range(7))
+    assert models.CMEMS_NWS.common(hours) == models.forecast_hours(168)
+
+
+def test_latest_run_is_midnight_today():
+    now = dt.datetime(2026, 12, 10, 16, 50, tzinfo=dt.timezone.utc)
+    assert cmems.latest_run(now=now) == RUN
+
+
+def small(key="cmems-nws"):
+    return cmems.box(49, 52, -3, 0, 0.02) if key == "cmems-nws" else None
+
+
+def opener_for(g, u=0.5, v=-0.25, missing=()):
+    """Source data a bit coarser than [g] with land in the north-east."""
+    lats = np.arange(g.south - 0.1, g.north + 0.1, 0.0135)
+    lons = np.arange(g.west - 0.1, g.east + 0.1, 0.03)
+    asked = []
+
+    def opener(t):
+        asked.append(t)
+        if t in missing:
+            return None
+        a = np.full((len(lats), len(lons)), u, np.float32)
+        b = np.full((len(lats), len(lons)), v, np.float32)
+        land = (lats[:, None] > 51.5) & (lons[None, :] > -1)
+        a[land] = b[land] = np.nan
+        return a, b, lats, lons
+
+    return opener, asked
+
+
+def test_build_coast_squares_every_hour(tmp_path):
+    g = small()
+    opener, asked = opener_for(g, missing={RUN + dt.timedelta(hours=7)})
+    spec = models.CMEMS_NWS
+    src = cmems.Source("cmems-nws", RUN, opener=opener, log=quiet, g=g)
+    hours = spec.hours(9)
+    index = build.build(str(tmp_path), src, RUN, hours, spec=spec, log=quiet,
+                        coast_base="../coast/", coast_list=_list(tmp_path, ["n50w002", "n51w001"]))
+    assert asked[0] == RUN and len(asked) == 10
+    assert index["provider"] == "cmems-nws"
+    assert index["hours"] == [0, 3, 6, 9]
+    assert index["coastHours"] == list(range(10))
+    assert index["coastVersions"] == {}
+    assert index["worldDegrees"] == [] and index["bandTiles"] == []
+    squares = json.load(open(tmp_path / "main" / "coast.json"))["squares"]
+    assert squares == ["n50w002", "n51w001"]
+    h, layers = read(tmp_path / "coast" / "coast" / "n50w002.sfwx.gz")
+    assert h["provider"] == "cmems-nws-coast" and h["hours"] == list(range(10))
+    assert any("NWSHELF_ANALYSISFORECAST_PHY_004_013" in c for c in h["credits"])
+    assert set(layers) == {"current_u", "current_v"}
+    u = layers["current_u"]
+    assert u.shape == (10, 51, 51)
+    assert u[0, 0, 0] == pytest.approx(0.5)
+    assert layers["current_v"][3, 10, 10] == pytest.approx(-0.25)
+    # Hour 7 had no data: left empty, not made up.
+    assert np.isnan(u[7]).all()
+    # Land (north-east of the second square) stays empty; sea is kept.
+    _, layers = read(tmp_path / "coast" / "coast" / "n51w001.sfwx.gz")
+    u2 = layers["current_u"]
+    assert np.isnan(u2[0, -1, -1]) and not np.isnan(u2[0, 0, 0])
+
+
+def _list(tmp_path, names):
+    p = tmp_path / "squares.txt"
+    p.write_text("\n".join(names) + "\n")
+    return str(p)
+
+
+def test_a_failing_time_is_tried_twice_then_left_out():
+    g = small()
+    logs, calls = [], []
+
+    def opener(t):
+        calls.append(t)
+        raise OSError("service down")
+
+    src = cmems.Source("cmems-nws", RUN, opener=opener, log=logs.append, retry_after=0, g=g)
+    assert src.fields(3) == {}
+    assert len(calls) == 2 and src.failures == 1
+    assert "left out" in logs[0]
+    assert not src.sea().any()
+
+
+def test_open_adds_circulation_and_tide_and_tries_other_names(monkeypatch):
+    xr = pytest.importorskip("xarray")
+    asked = []
+    t = RUN + dt.timedelta(hours=5)
+
+    def open_dataset(dataset_id, variables, **_):
+        asked.append(dataset_id)
+        if dataset_id == "old-name":
+            raise ValueError("unknown dataset")
+        lat, lon = np.array([50.0, 50.5]), np.array([-1.0, -0.5])
+        times = np.array([np.datetime64(t.replace(tzinfo=None))])
+        data = {v: (("time", "latitude", "longitude"),
+                    np.full((1, 2, 2), {"uo": 0.1, "utide": 0.7, "vo": -0.2, "vtide": 0.3}[v],
+                            np.float32)) for v in variables}
+        return xr.Dataset(data, coords={"time": times, "latitude": lat, "longitude": lon})
+
+    monkeypatch.setitem(sys.modules, "copernicusmarine",
+                        types.SimpleNamespace(open_dataset=open_dataset))
+    region = cmems.Region("x", "X", "X_PRODUCT", ["old-name", "new-name"],
+                          ("uo", "utide"), ("vo", "vtide"), cmems.box(50, 50.5, -1, -0.5, 0.5))
+    state = {}
+    u, v, lats, lons = cmems._open(region, t, state)
+    assert u[0, 0] == pytest.approx(0.8) and v[0, 0] == pytest.approx(0.1)
+    assert asked == ["old-name", "new-name"] and state["dataset"] == "new-name"
+    # The name that worked is used from then on.
+    cmems._open(region, t, state)
+    assert asked[-1] == "new-name" and len(asked) == 3
+    # No time close enough: nothing.
+    assert cmems._open(region, t + dt.timedelta(hours=3), state) is None

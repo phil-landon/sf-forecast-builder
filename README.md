@@ -1,7 +1,7 @@
 # Forecast builder
 
-Cuts free open-data wind, rain, wave and ocean current forecasts from four
-weather models into
+Cuts free open-data wind, rain, wave and ocean current forecasts from
+weather and ocean models into
 small static files that a map app can download and use offline. Every
 model is cut the same way, into up to three kinds of file:
 
@@ -19,6 +19,10 @@ on real runs (9 and 10 December 2026):
 | ECMWF IFS (`--model ecmwf`) | 146 / 45 KB a time (with currents and rain) | 2,186 tiles, 17 KB (`h168`), 8 KB (`h48`) | 10,814 at 0.1 degrees (about 9 km), 13 KB | 7 days | about 2 min |
 | NOAA GFS (`gfs`) | 108 / 34 KB a time (with rain) | 2,161 tiles, 16 KB / 8 KB | none | 7 days | under 1 min |
 | DWD ICON-EU (`icon`) | none | none | 1,228 at 0.0625 degrees (about 7 km), 16 KB; wind and gusts only | 5 days | under 1 min |
+| Copernicus Marine global currents (`cmems-glo`) | 1 and 2 degrees | 0.5 degrees | 1/12 degree (about 9 km), every hour for 2 days | 7 days | to be measured |
+| Copernicus Marine North-West Shelf (`cmems-nws`) | none | none | 0.02 degrees (from about 1.5 km), every hour for 2 days | 7 days | to be measured |
+| Copernicus Marine Iberia-Biscay-Ireland (`cmems-ibi`) | none | none | 0.025 degrees (from about 2.5 km), every hour for 2 days | 7 days | to be measured |
+| Copernicus Marine Mediterranean (`cmems-med`) | none | none | 0.04 degrees (from about 4 km), every hour for 2 days | 7 days | to be measured |
 | Meteo-France AROME (`arome`) | none | none | 243 squares in 37.5 to 55.4 N, 12 W to 16 E at 0.025 degrees (about 2.5 km), 56 KB; wind and gusts only; plus an hourly version `<square>.s1.sfwx.gz`, 158 KB | 2 days | about 2.5 min |
 
 The coast squares of ICON-EU and AROME are the ECMWF list
@@ -70,6 +74,16 @@ Where each model comes from:
   0.25 degree grid. Without the credentials, or if Copernicus fails, the
   files have no currents: ECMWF's own (`sve`/`svn`) are not used, as
   they leave out the tide. Files with them carry the Copernicus credit.
+- Copernicus Marine currents, each forecast on its own site
+  (`forecast_builder/cmems.py`; same credentials): the current a boat
+  sails in, ocean circulation plus tide. The global forecast gives the
+  two apart (`uo`+`utide`, `vo`+`vtide`), and its wave drift is left
+  out; the North-West Shelf, Iberia-Biscay-Ireland and Mediterranean
+  forecasts have the tide in their own surface currents. Moved to a
+  regular grid by the nearest point. Coast squares hold every hour to 48
+  hours, then the usual times (`coastHours` in the index), because the
+  tide turns within hours. A time that fails twice is left out with a
+  warning. Each build uses the forecast from 00 UTC that day.
 - Rain (ECMWF and GFS): the average in mm an hour since the previous
   time, from each model's running total since the start of the run
   (`forecast_builder/rain.py`). ICON-EU and AROME files have no rain.
@@ -123,6 +137,8 @@ setting, `SITE_PREFIX`:
 | `<prefix>-ecmwf-coast` | `coast/` (the 0.1 degree coast squares): about 10,800 files |
 | `<prefix>-icon-maps` | `packs/<area>/icon-eu.sfwx`, `tiles/icon-eu.json` and `tiles/icon-eu/`, `maps/` (index, `coast.json`) and `coast/`: about 1,700 files |
 | `<prefix>-arome-maps` | `packs/<area>/arome.sfwx`, `maps/` (index, `coast.json`) and `coast/` (two files a square) |
+| `<prefix>-cmems-glo-maps` | `maps/` (index, world files, band tiles, `coast.json`) and `coast/`: about 15,000 files |
+| `<prefix>-cmems-nws-maps`, `-cmems-ibi-maps`, `-cmems-med-maps` | `maps/` (index, `coast.json`) and `coast/` |
 
 Every site also has `run.json`, the model run it holds. A model whose
 newest run is already online is skipped; a model that fails is not
@@ -130,13 +146,15 @@ published, so its site keeps the last good run. The exception is the
 map files of GFS, ICON-EU and AROME, which are newer: if only they fail,
 the packs and tiles are still published, without them (with a warning in
 the run's log). `scripts/build_model.sh`
-does one model; run it by hand with `--quick` for a fast check.
+does one model, and `scripts/build_currents.sh` one Copernicus forecast;
+run them by hand with `--quick` for a fast check.
 
 Settings (Settings > Secrets and variables > Actions):
 
 - Secrets: `CLOUDFLARE_API_TOKEN` (Account > Cloudflare Pages > Edit) and
-  `CLOUDFLARE_ACCOUNT_ID`; optionally `COPERNICUSMARINE_SERVICE_USERNAME`
-  and `COPERNICUSMARINE_SERVICE_PASSWORD` for ocean currents with the tide.
+  `CLOUDFLARE_ACCOUNT_ID`; `COPERNICUSMARINE_SERVICE_USERNAME` and
+  `COPERNICUSMARINE_SERVICE_PASSWORD` for the Copernicus currents (the
+  cmems-* sites are skipped without them).
 - Variables: `SITE_PREFIX` (for example `sf`), and optionally `PACK_AREAS`
   (default `solent`).
 
@@ -155,8 +173,8 @@ layer.
 
 Every file carries its model's credit line in its header: ECMWF (CC BY
 4.0), NOAA (GFS; NOAA does not endorse any product), DWD (ICON-EU, CC BY
-4.0) and Meteo-France (AROME, Licence Ouverte 2.0). GFS files with backup
-currents also carry "Generated using E.U. Copernicus Marine Service
+4.0) and Meteo-France (AROME, Licence Ouverte 2.0). The cmems-* files,
+and ECMWF and GFS files with currents, carry "Generated using E.U. Copernicus Marine Service
 Information" (Copernicus Marine Service licence: free, including
 commercial use, with credit).
 
