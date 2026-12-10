@@ -66,6 +66,16 @@ def main(argv=None):
         run = dt.datetime.strptime(a.run, "%Y-%m-%dT%H").replace(tzinfo=dt.timezone.utc)
     else:
         run = latest_run(a.model, hours[-1])
+    if a.model == "arome":
+        from . import arome
+        if arome.Source(run).layout() is None:
+            # The 0.025 degree files can lag the 0.01 degree ones that
+            # chose the run: use the newest run that has them.
+            try:
+                run = arome.latest_run(hours[-1], before=run)
+                print("AROME: using run %s, the newest with 0.025 degree files" % run.isoformat())
+            except RuntimeError as e:
+                print("AROME:", e)
     run_iso = run.strftime("%Y-%m-%dT%H:%M:%SZ")
     built = True
     if a.keep_online and online_run(a.keep_online, spec.index_names[-1]) == run_iso:

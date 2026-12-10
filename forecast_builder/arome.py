@@ -24,6 +24,8 @@ from . import grid
 from .ecmwf import fetch
 
 BASE = os.environ.get("AROME_URL", "https://files.data.gouv.fr/meteofrance-pnt/pnt")
+# The same files straight from the storage behind files.data.gouv.fr.
+MIRROR = os.environ.get("AROME_MIRROR_URL", "https://meteofrance-pnt.s3.rbx.io.cloud.ovh.net/pnt")
 RESOLUTION = os.environ.get("AROME_RESOLUTION", "0025")
 PACKAGE = "SP1"
 RUN_EVERY_HOURS = 6
@@ -47,16 +49,16 @@ def _stamp(run):
     return run.strftime("%Y-%m-%dT%H:00:00Z")
 
 
-def hour_url(run, hour, res=RESOLUTION, package=PACKAGE):
+def hour_url(run, hour, res=RESOLUTION, package=PACKAGE, base=None):
     r = _stamp(run)
     return "%s/%s/arome/%s/%s/arome__%s__%s__%02dH__%s.grib2" % (
-        BASE, r, res, package, res, package, hour, r)
+        base or BASE, r, res, package, res, package, hour, r)
 
 
-def group_url(run, first, last, res=RESOLUTION, package=PACKAGE):
+def group_url(run, first, last, res=RESOLUTION, package=PACKAGE, base=None):
     r = _stamp(run)
     return "%s/%s/arome/%s/%s/arome__%s__%s__%02dH%02dH__%s.grib2" % (
-        BASE, r, res, package, res, package, first, last, r)
+        base or BASE, r, res, package, res, package, first, last, r)
 
 
 def group_of(hour):
@@ -135,6 +137,7 @@ class Source:
         self.grid = None
         self._read = read
         self._layout = None
+        self._base = BASE
         self._lock = threading.Lock()
         self._groups = {}
         self._group_locks = {g: threading.Lock() for g in GROUPS}
@@ -143,14 +146,20 @@ class Source:
         """"hourly" or "grouped" (whichever this run's files are), or None."""
         with self._lock:
             if self._layout is None:
-                if self._read(hour_url(self.run, 0), (0, 15)) is not None:
-                    self._layout = "hourly"
-                elif self._read(group_url(self.run, *GROUPS[0]), (0, 15)) is not None:
-                    self._layout = "grouped"
-                else:
-                    self._layout = "none"
+                self._layout = "none"
+                for base in (BASE, MIRROR):
+                    try:
+                        if self._read(hour_url(self.run, 0, base=base), (0, 15)) is not None:
+                            self._layout, self._base = "hourly", base
+                        elif self._read(group_url(self.run, *GROUPS[0], base=base), (0, 15)) is not None:
+                            self._layout, self._base = "grouped", base
+                    except Exception as e:  # noqa: BLE001 (server unreachable: try the next)
+                        print("  AROME: %s unreachable (%s)" % (base, e))
+                    if self._layout != "none":
+                        break
                     print("  AROME: no files for run %s at %s or %s" % (
-                        _stamp(self.run), hour_url(self.run, 0), group_url(self.run, *GROUPS[0])))
+                        _stamp(self.run), hour_url(self.run, 0, base=base),
+                        group_url(self.run, *GROUPS[0], base=base)))
         return None if self._layout == "none" else self._layout
 
     def _load(self, address):
@@ -182,29 +191,33 @@ class Source:
     def fields(self, hour):
         layout = self.layout()
         if layout == "hourly":
-            return self._load(hour_url(self.run, hour)).get(hour, {})
+            return self._load(hour_url(self.run, hour, base=self._base)).get(hour, {})
         if layout == "grouped":
             g = group_of(hour)
             if g is None:
                 return {}
             with self._group_locks[g]:
                 if g not in self._groups:
-                    self._groups[g] = self._load(group_url(self.run, *g))
+                    self._groups[g] = self._load(group_url(self.run, *g, base=self._base))
                 return self._groups[g].pop(hour, {})
         return {}
 
 
-def latest_run(last_hour, now=None, read=fetch):
+def latest_run(last_hour, now=None, read=fetch, every=3, before=None):
     """The newest run with hour min([last_hour], 36) out (some runs stop
-    sooner than others; later hours are used when there)."""
+    sooner than others; later hours are used when there), at or before
+    [before] if given, looking at runs [every] hours apart."""
     need = min(last_hour, 36)
-    now = now or dt.datetime.now(dt.timezone.utc)
-    run = now.replace(minute=0, second=0, microsecond=0,
-                      hour=now.hour // RUN_EVERY_HOURS * RUN_EVERY_HOURS)
-    for _ in range(48 // RUN_EVERY_HOURS):
-        g = group_of(need)
-        if read(hour_url(run, need), (0, 15)) is not None or \
-                (g and read(group_url(run, *g), (0, 15)) is not None):
-            return run
-        run -= dt.timedelta(hours=RUN_EVERY_HOURS)
+    now = before or now or dt.datetime.now(dt.timezone.utc)
+    run = now.replace(minute=0, second=0, microsecond=0, hour=now.hour // every * every)
+    g = group_of(need)
+    for _ in range(48 // every):
+        for base in (BASE, MIRROR):
+            try:
+                if read(hour_url(run, need, base=base), (0, 15)) is not None or \
+                        (g and read(group_url(run, *g, base=base), (0, 15)) is not None):
+                    return run
+            except Exception:  # noqa: BLE001 (server unreachable: try the next)
+                pass
+        run -= dt.timedelta(hours=every)
     raise RuntimeError("No complete AROME run in the last two days")
