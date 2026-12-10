@@ -82,7 +82,8 @@ written as `ecmwf-0p1.json`.
 | `model`, `format`, `run`, `created`, `credits` | as in the files |
 | `hours` | the forecast hours of the band tiles and coast squares (3-hourly to 48, then 6-hourly) |
 | `worldHours`, `worldDegrees` | the world files: `world/r<degrees>/f<hour>.sfwx.gz`; empty when the model has none |
-| `bandDegrees`, `bandStep`, `bandVersions`, `bandTiles` | the band tiles: `band/<tile>.h<version>.sfwx.gz`, each version holding the hours up to it; `null` or empty when the model has none |
+| `bandDegrees`, `bandStep`, `bandVersions`, `bandTiles` | the band tiles: `band/<tile>.h<version>.sfwx.gz`, each version holding the hours up to it (48, 120, 168, 240 and 360, up to the model's end); `null` or empty when the model has none |
+| `coastHours` | the forecast hours of the coast squares, when they stop before `hours` (ECMWF's stop at 168); empty when the model has none |
 | `coastStep`, `coastFile`, `coastBase` | the coast squares: their names are in `coastFile` (`coast.json`, `"squares"`), each at `<coastBase><square>.sfwx.gz`; `coastBase` is an address, or a path relative to the index |
 | `coastVersions` | extra versions of every coast square, by name, with their hours: AROME has `"s1"` (every hour), at `<coastBase><square>.s1.sfwx.gz` |
 | `area` | the model grid's south, north, west and east edges |

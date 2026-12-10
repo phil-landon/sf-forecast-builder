@@ -5,8 +5,8 @@ of file it gets and on what grid:
 
 | Model | World files | Band tiles | Coast squares | Hours |
 | --- | --- | --- | --- | --- |
-| ECMWF | 1 and 2 degrees | 0.5 degrees | 0.1 degrees | 168 |
-| GFS | 1 and 2 degrees | 0.5 degrees | none | 168 |
+| ECMWF | 1 and 2 degrees | 0.5 degrees | 0.1 degrees (to 168 hours) | 360 |
+| GFS | 1 and 2 degrees | 0.5 degrees | none | 360 |
 | ICON-EU | none | none | 0.0625 degrees (about 7 km) | 120 |
 | AROME | none | none | 0.025 degrees (about 2.5 km) | 48 |
 | Copernicus global currents | 1 and 2 degrees | 0.5 degrees | 1/12 degree | 168 |
@@ -15,7 +15,10 @@ of file it gets and on what grid:
 | Copernicus Mediterranean | none | none | 0.04 degrees | 168 |
 
 Times are the same for every model: every 3 hours to 48 hours, then
-every 6 hours. AROME's coast squares come in a second version with every
+every 6 hours. ECMWF and GFS go to 15 days (360 hours) in their world
+files and band tiles; ECMWF's coast squares stop at 7 days (168 hours),
+because a 9 km grid adds nothing that far ahead and a second, longer
+version of 10,814 squares would not fit a site's file limit. AROME's coast squares come in a second version with every
 hour as well (".s1"), because hour-by-hour changes such as sea breezes
 are what it is good at. The Copernicus currents (cmems.py) have every
 hour in their band tiles and coast squares, for the whole week, because
@@ -66,7 +69,7 @@ class Spec:
 
     def __init__(self, key, model, provider, layers, credits, notes, max_hours,
                  world=False, band_stride=None, coast=None, hourly=False,
-                 index_names=("index.json",), every_hour=False):
+                 index_names=("index.json",), every_hour=False, coast_max_hours=None):
         self.key, self.model, self.provider = key, model, provider
         self.layers, self.credits, self.notes = layers, credits, notes
         self.max_hours, self.world, self.band_stride = max_hours, world, band_stride
@@ -74,6 +77,8 @@ class Spec:
         # Every hour in every band tile and coast square (one version),
         # instead of the common times plus an hourly ".s1" version.
         self.every_hour = every_hour
+        # Coast squares stop here when they stop before the rest.
+        self.coast_max_hours = coast_max_hours or max_hours
         # Each kind of file names its own provider, so a reader can tell
         # them apart (and rank their grids) from the file alone.
         self.providers = {}
@@ -108,12 +113,12 @@ ECMWF = Spec(
         "world": "ECMWF IFS averaged to %d degree(s), every 6 hours. For an "
                  "overview only: coasts, headlands and small features are not in it.",
         "band": "ECMWF IFS at 0.5 degrees (about 55 km), every 3 hours for 2 days, "
-                "then every 6 hours. Coastal detail is in the coast squares.",
-        "coast": "ECMWF IFS at 0.1 degrees (about 9 km). Points that straddle the "
+                "then every 6 hours to 15 days. Coastal detail is in the coast squares.",
+        "coast": "ECMWF IFS at 0.1 degrees (about 9 km), to 7 days. Points that straddle the "
                  "coast mix land and sea, so wind right at the shore can read light; "
                  "waves on such points are taken from the open sea next to them.",
     },
-    168, world=True, band_stride=5, coast="mask",
+    360, world=True, band_stride=5, coast="mask", coast_max_hours=168,
     index_names=("index.json", "ecmwf-0p1.json"),
 )
 
@@ -124,11 +129,11 @@ GFS = Spec(
         "world": "GFS averaged to %d degree(s), every 6 hours. For an overview "
                  "only: coasts, headlands and small features are not in it.",
         "band": "GFS at 0.5 degrees (about 55 km), every 3 hours for 2 days, then "
-                "every 6 hours. A second opinion beside ECMWF, and the backup "
+                "every 6 hours to 15 days. A second opinion beside ECMWF, and the backup "
                 "when ECMWF is late. Gusts are the gust at that moment; rain "
                 "is the average since the previous time.",
     },
-    168, world=True, band_stride=2,
+    360, world=True, band_stride=2,
 )
 
 ICON_EU = Spec(

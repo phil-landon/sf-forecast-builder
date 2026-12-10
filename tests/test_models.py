@@ -65,7 +65,12 @@ def test_shipped_coast_list_matches_ecmwf_count():
 
 
 def test_hours_per_model():
-    assert models.GFS.hours() == models.ECMWF.hours() == models.forecast_hours(168)
+    assert models.GFS.hours() == models.ECMWF.hours() == models.forecast_hours(360)
+    assert models.ECMWF.coast_max_hours == 168 and models.GFS.max_hours == 360
+    assert models.ICON_EU.coast_max_hours == 120
+    assert models.CMEMS_GLO.hours()[-1] == 168
+    assert build.band_versions_for(models.CMEMS_GLO) == (48, 120, 168)
+    assert build.band_versions_for(models.GFS) == (48, 120, 168, 240, 360)
     assert models.ICON_EU.hours()[-1] == 120 and 51 not in models.ICON_EU.hours()
     assert models.AROME.hours() == list(range(49))
     assert models.AROME.common(list(range(49))) == list(range(0, 49, 3))
@@ -325,6 +330,22 @@ def test_gfs_idx_ranges_tell_rain_totals_apart():
     assert spans["APCP:surface:6-9 hour acc fcst"] == (200, 299)
     assert spans[gfs.RAIN_TOTAL[1] % 9] == (300, 399)
     assert gfs.read_idx(text)["APCP:surface"] == (200, 299)  # why the range is needed
+    assert gfs.rain_total_span(spans, 9) == (300, 399)
+
+
+def test_gfs_rain_totals_in_whole_days():
+    # GFS writes a whole number of days in days: "0-1 day" at 24 hours,
+    # "0-15 day" at 360. Without this, rain went missing at every 24 hours.
+    text = ("596:200:d=2026121006:APCP:surface:18-24 hour acc fcst:\n"
+            "597:300:d=2026121006:APCP:surface:0-1 day acc fcst:\n"
+            "598:400:d=2026121006:CSNOW:surface:24 hour fcst:\n")
+    assert gfs.rain_total_span(gfs.read_idx_ranges(text), 24) == (300, 399)
+    text = ("596:200:d=2026121006:APCP:surface:354-360 hour acc fcst:\n"
+            "597:300:d=2026121006:APCP:surface:0-15 day acc fcst:\n"
+            "598:400:d=2026121006:CSNOW:surface:360 hour fcst:\n")
+    assert gfs.rain_total_span(gfs.read_idx_ranges(text), 360) == (300, 399)
+    text = "597:300:d=2026121006:APCP:surface:0-246 hour acc fcst:\n598:400:d=x:A:b:c:\n"
+    assert gfs.rain_total_span(gfs.read_idx_ranges(text), 246) == (300, 399)
 
 
 class RainGfs(gfs.Source):
