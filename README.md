@@ -43,6 +43,29 @@ Only the 00 and 12 UTC runs are used: the 06 and 18 UTC runs stop at 90
 hours. The 0.1 degree files appear about 2 hours after the 0.25 degree
 ones, so a run is usually complete about 9 to 10 hours after its time.
 
+## Regional packs and 0.25 degree world tiles
+
+`packs/` holds two older builders that the same repository runs:
+
+- `packs/build_forecast_pack.py`: one small forecast pack per model for a
+  named area (GFS and GFS-Wave, Meteo-France AROME, ECMWF 0.25 degree,
+  DWD ICON-EU), plus trimmed versions for slow connections.
+- `packs/build_world_tiles.py`: 5 degree world tiles at 0.25 degrees for
+  GFS and ECMWF, and European tiles for ICON-EU.
+
+They write the same SFWX format. `.github/workflows/packs.yml` builds
+them after each model run and publishes them; its header lists the
+secrets and variables it needs. Run one by hand like this:
+
+```
+python packs/build_forecast_pack.py out/solent/gfs.sfwx --area solent --model gfs --hours 12
+python packs/build_world_tiles.py out/world-ecmwf --model ecmwf --hours 12 --only n50w005
+```
+
+Credits for each model are in the builders and in every file they write:
+NOAA (GFS; NOAA does not endorse any product), Meteo-France (AROME,
+Licence Ouverte 2.0), ECMWF (CC BY 4.0) and DWD (ICON-EU, CC BY 4.0).
+
 ## Tests
 
 ```
@@ -70,7 +93,7 @@ GitHub Actions minutes are free.
 
 ## Data credit
 
-Contains ECMWF open data, licensed under CC BY 4.0. Copyright European
+The 0.1 degree files contain ECMWF open data, licensed under CC BY 4.0. Copyright European
 Centre for Medium-Range Weather Forecasts (ECMWF). ECMWF accepts no
 liability for errors or omissions in the data. The files this tool makes
 are cut down and rounded from ECMWF's forecast. Every file carries the
