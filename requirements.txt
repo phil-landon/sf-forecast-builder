@@ -1,0 +1,3 @@
+eccodes>=2.0
+eccodeslib
+numpy>=1.26
