@@ -53,3 +53,16 @@ for hour in (12, 18):
                       (np.degrees(np.arctan2(u, v)) + 360) % 360))
     r = int(round((49.40 - g.lat0) / g.step)); c = int(round((-2.79 - g.lon0) / g.step))
     print("full grid %02dh 49.40,-2.79: %.2fkn" % (hour, np.hypot(f["current_u"][r, c], f["current_v"][r, c]) * KN))
+
+# The world files themselves, as the builder writes them, for the app's own reader.
+import base64
+from forecast_builder import build, models
+for hour in (12, 18):
+    f = src.fields(hour)
+    f = {k: grid.fill_from_neighbours(v, 1) for k, v in f.items()}
+    data = build.world_file(models.CMEMS_GLO, src.grid, f, 1, hour,
+                            "2026-12-10T00:00:00Z", "2026-12-10T18:00:00Z")
+    b = base64.b64encode(data).decode()
+    print("WORLDFILE %d %d" % (hour, len(b)))
+    for i in range(0, len(b), 4000):
+        print("B64 %d %s" % (hour, b[i:i + 4000]))
