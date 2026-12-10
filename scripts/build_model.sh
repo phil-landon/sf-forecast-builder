@@ -63,7 +63,7 @@ fi
 tmp=$(mktemp -d)
 if [ -n "$quick" ]; then
   fine=(--hours 6 --band n50w005 --coast n50w002)
-  [ "$model" = arome ] && fine=(--coast n50w002,n43e005,n49w002)
+  [ "$model" = arome ] && fine=(--hours 3 --coast n50w002,n43e005)
 else
   fine=(--workers 6)
 fi
