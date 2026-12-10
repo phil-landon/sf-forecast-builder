@@ -13,8 +13,9 @@ RUN = dt.datetime(2026, 12, 9, 12, tzinfo=dt.timezone.utc)
 
 
 class FakeSource:
-    """Wind u = latitude / 10 + hour, v = 2, waves 1.5 m from 270 except a
-    land box (40-45 N, 10 W-0) where waves are missing."""
+    """Wind u = latitude / 10 + hour, v = 2, waves 1.5 m from 270 and an
+    ocean current 0.5 m/s east, except a land box (40-45 N, 10 W-0) where
+    waves and currents are missing."""
 
     def __init__(self, missing_hours=()):
         self.grid = grid.GLOBAL
@@ -33,7 +34,9 @@ class FakeSource:
         waves = np.where(self.land, np.nan, 1.5).astype(np.float32)
         out = {"wind_u": self.lat / 10 + hour, "wind_v": np.full_like(self.lat, 2.0),
                "wave_height": waves, "wave_period": waves.copy(),
-               "wave_from": np.where(self.land, np.nan, 270.0).astype(np.float32)}
+               "wave_from": np.where(self.land, np.nan, 270.0).astype(np.float32),
+               "current_u": np.where(self.land, np.nan, 0.5).astype(np.float32),
+               "current_v": np.where(self.land, np.nan, 0.0).astype(np.float32)}
         if hour:
             out["gust"] = np.full_like(self.lat, 9.0)
         return out
@@ -104,6 +107,9 @@ def test_coast_square_full_detail_and_wave_fill(built):
     # its north edge (40.0 N) is land; waves there are filled from the sea
     assert not np.isnan(layers["wave_height"][1]).any()
     assert layers["wave_height"][1, -1, 3] == pytest.approx(1.5)
+    # ocean currents are filled the same way
+    assert layers["current_u"][1, -1, 3] == pytest.approx(0.5)
+    assert layers["current_v"][1, -1, 3] == pytest.approx(0.0)
 
 
 def test_band_tile_leaves_inland_waves_empty(built):
@@ -112,6 +118,9 @@ def test_band_tile_leaves_inland_waves_empty(built):
     waves = layers["wave_height"][1]
     assert waves[-1, 4] == pytest.approx(1.5)  # 45.0 N, sea
     assert np.isnan(waves[-2, 4])  # 44.5 N, land well away from the sea
+    currents = layers["current_u"][1]
+    assert currents[-1, 4] == pytest.approx(0.5)
+    assert np.isnan(currents[-2, 4])
 
 
 def test_world_files(built):
@@ -122,6 +131,9 @@ def test_world_files(built):
     assert np.nanmax(np.abs(layers["wind_v"] - 2.0)) < 0.051
     h2, l2 = read(out / "main" / "world" / "r2" / "f000.sfwx.gz")
     assert l2["wind_u"].shape == (1, 91, 181) and "gust" not in l2
+    # the world files carry the ocean currents too, in 0.1 m/s steps
+    assert np.nanmax(np.abs(layers["current_u"] - 0.5)) < 0.051
+    assert "current_v" in l2
     assert not os.path.exists(out / "main" / "world" / "r1" / "f003.sfwx.gz")
 
 
