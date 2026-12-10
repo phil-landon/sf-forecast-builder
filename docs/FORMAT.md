@@ -29,23 +29,25 @@ then        one block of little-endian int16 values per layer
 ```
 
 - `kind`: `world`, `band` or `coast`.
-- `provider`: `ecmwf-map` (world files), `ecmwf-band` (band tiles) or
-  `ecmwf-coast` (coast squares), so a reader can tell the grids apart from
-  the file alone. The index `ecmwf-0p1.json` keeps `"provider":
-  "ecmwf-0p1"` and lists these under `providers`.
+- `provider`: `<model>-map` (world files), `<model>-band` (band tiles) or
+  `<model>-coast` (coast squares), so a reader can tell the grids apart
+  from the file alone. Models: `ecmwf`, `gfs`, `icon` (ICON-EU) and
+  `arome`. The index lists these under `providers`.
 - `hours`: forecast hours after `run`, one per time in each block.
 - `format`: bumped when readers need to know about a change.
 
 ## Layers
 
+ICON-EU and AROME have only the three wind layers.
+
 | Name | Meaning | Units | Scale (band, coast) | Scale (world) |
 | --- | --- | --- | --- | --- |
 | `wind_u` | 10 m wind towards the east | m/s | 0.1 | 0.5 |
 | `wind_v` | 10 m wind towards the north | m/s | 0.1 | 0.5 |
-| `gust` | strongest 10 m gust since the previous time (none at hour 0) | m/s | 0.2 | not kept |
+| `gust` | strongest 10 m gust since the previous time (none at hour 0); for GFS the gust at that moment | m/s | 0.2 | not kept |
 | `wave_height` | significant wave height | m | 0.1 | 0.2 |
 | `wave_period` | peak wave period | s | 0.5 | not kept |
-| `wave_from` | mean direction waves come from, clockwise from north | degrees | 5 | 10 |
+| `wave_from` | direction waves come from, clockwise from north (ECMWF mean, GFS peak) | degrees | 5 | 10 |
 
 ## Blocks
 
@@ -63,3 +65,21 @@ by the change from one square to the next, skipping missing squares (a
 missing square stays `-32768` and the next value is the change from the
 last square that had one). Decode by adding up along the row.
 `forecast_builder/sfwx.py` has a writer and a reader.
+
+## Index (`main/index.json`)
+
+One per model and run, written after every other file. ECMWF's is also
+written as `ecmwf-0p1.json`.
+
+| Field | Meaning |
+| --- | --- |
+| `provider` | the model run's source: `ecmwf-0p1`, `gfs`, `icon-eu` or `arome` |
+| `model`, `format`, `run`, `created`, `credits` | as in the files |
+| `hours` | the forecast hours of the band tiles and coast squares (3-hourly to 48, then 6-hourly) |
+| `worldHours`, `worldDegrees` | the world files: `world/r<degrees>/f<hour>.sfwx.gz`; empty when the model has none |
+| `bandDegrees`, `bandStep`, `bandVersions`, `bandTiles` | the band tiles: `band/<tile>.h<version>.sfwx.gz`, each version holding the hours up to it; `null` or empty when the model has none |
+| `coastStep`, `coastFile`, `coastBase` | the coast squares: their names are in `coastFile` (`coast.json`, `"squares"`), each at `<coastBase><square>.sfwx.gz`; `coastBase` is an address, or a path relative to the index |
+| `coastVersions` | extra versions of every coast square, by name, with their hours: AROME has `"s1"` (every hour), at `<coastBase><square>.s1.sfwx.gz` |
+| `area` | the model grid's south, north, west and east edges |
+| `averageBytes` | average gzipped size of each kind of file (`world.r1`, `band.h168`, `coast`, `coast.s1`, ...) |
+| `providers` | the provider of each kind of file (`world`, `band`, `coast`) |
