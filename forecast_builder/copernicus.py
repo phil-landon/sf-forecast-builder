@@ -1,12 +1,14 @@
-"""Backup ocean surface currents from Copernicus Marine, for the GFS files.
+"""Ocean surface currents from Copernicus Marine, tide included.
 
-GFS is an atmosphere and wave model, so it has no ocean currents. To make
-the GFS files a complete backup for ECMWF's (wind, rain, waves and
-currents), they carry the surface currents of the Copernicus Marine
-global ocean forecast: GLOBAL_ANALYSISFORECAST_PHY_001_024, Mercator
-Ocean's 1/12 degree (about 9 km) model, hourly means at the surface
-(about 0.5 m down), 10 days ahead, updated daily. Like ECMWF's, these are
-ocean circulation currents: they leave out the tide.
+ECMWF's own currents (sve/svn) leave out the tide, which is most of the
+current on continental shelves and along coasts, and GFS has none. So
+the ECMWF and GFS files take their currents only from the Copernicus Marine
+global ocean forecast GLOBAL_ANALYSISFORECAST_PHY_001_024: its "surface
+merged currents" (SMOC), the sum of the ocean circulation, the tide
+(FES2014) and the waves' Stokes drift (utotal, vtotal), on Mercator
+Ocean's 1/12 degree (about 9 km) grid, every hour (instantaneous), about
+10 days ahead, updated daily. Where they can't be had, the files have no
+currents (better none than tide-free ones that look like slack water).
 
 Copernicus Marine data is free, including for commercial use, with
 credit. It needs a (free) account: set COPERNICUSMARINE_SERVICE_USERNAME
@@ -24,20 +26,27 @@ import time as time_mod
 
 import numpy as np
 
-DATASET = os.environ.get("CMEMS_CURRENTS_DATASET", "cmems_mod_glo_phy_anfc_0.083deg_PT1H-m")
+DATASET = os.environ.get("CMEMS_CURRENTS_DATASET", "cmems_mod_glo_phy_anfc_merged-uv_PT1H-i")
 USER_VAR, PASSWORD_VAR = "COPERNICUSMARINE_SERVICE_USERNAME", "COPERNICUSMARINE_SERVICE_PASSWORD"
 # Longest wait for one time's currents; past it they are left out, so a
 # slow or stuck service never holds up the GFS build.
 TIME_LIMIT = float(os.environ.get("CMEMS_TIME_LIMIT", "240"))
-# Hourly means are stamped at the middle of their hour, so the nearest
-# stamp to a forecast time is half an hour away.
+# Hourly values are on the hour (hourly means, in the older dataset, at
+# the half hour), so the nearest stamp is at most half an hour away.
 TOLERANCE = dt.timedelta(minutes=45)
 
+
+def variables(dataset):
+    """The east and north current variables to read from [dataset]: the
+    totals (circulation + tide + wave drift) from the merged currents,
+    else the circulation alone."""
+    return ("utotal", "vtotal") if "merged-uv" in dataset else ("uo", "vo")
+
 CREDITS = [
-    "Backup ocean surface currents: Generated using E.U. Copernicus Marine "
-    "Service Information, Global Ocean Physics Analysis and Forecast "
-    "(GLOBAL_ANALYSISFORECAST_PHY_001_024). The data has been averaged to a "
-    "coarser grid, cut to small areas and rounded.",
+    "Ocean surface currents (tide, ocean circulation and wave drift): "
+    "Generated using E.U. Copernicus Marine Service Information, Global "
+    "Ocean Physics Analysis and Forecast (GLOBAL_ANALYSISFORECAST_PHY_001_024). "
+    "The data has been regridded, cut to small areas and rounded.",
 ]
 
 
@@ -59,9 +68,11 @@ def nearest_index(source, target):
 
 
 def to_grid(values, lats, lons, g):
-    """[values] ([lat][lon], NaN on land) on the target grid [g]: each
-    target point is the mean of the 3 x 3 source points round the nearest
-    one (sea only), NaN where none is sea or the source doesn't reach.
+    """[values] ([lat][lon], NaN on land) on the target grid [g]. On a
+    coarser grid (0.2 degrees or more) each target point is the mean of the
+    3 x 3 source points round the nearest one (sea only); on a finer one
+    it is the nearest source point, so narrow tidal channels keep their
+    speed. NaN where no point used is sea or the source doesn't reach.
     Longitudes wrap round the world."""
     values = np.asarray(values, dtype=np.float32)
     lons = np.asarray(lons, dtype=np.float64)
@@ -78,9 +89,10 @@ def to_grid(values, lats, lons, g):
     rows_ok = r >= 0
     rr = np.where(rows_ok, r, 0)
     n_rows, n_cols = values.shape
-    for dr in (-1, 0, 1):
+    near = (0,) if g.step < 0.2 else (-1, 0, 1)
+    for dr in near:
         ri = np.clip(rr + dr, 0, n_rows - 1)
-        for dc in (-1, 0, 1):
+        for dc in near:
             ci = (c + dc) % n_cols
             v = values[ri][:, ci]
             ok = ~np.isnan(v)
@@ -98,11 +110,13 @@ def _open(time):
     import copernicusmarine  # only needed when credentials are set
 
     start, end = time - TOLERANCE, time + TOLERANCE
+    east, north = variables(DATASET)
+    extra = {} if "merged-uv" in DATASET else {"minimum_depth": 0, "maximum_depth": 1}
     ds = copernicusmarine.open_dataset(
-        dataset_id=DATASET, variables=["uo", "vo"],
-        minimum_depth=0, maximum_depth=1,
+        dataset_id=DATASET, variables=[east, north],
         start_datetime=start.strftime("%Y-%m-%dT%H:%M:%S"),
         end_datetime=end.strftime("%Y-%m-%dT%H:%M:%S"),
+        **extra,
     )
     try:
         if ds.sizes.get("time", 0) == 0:
@@ -110,7 +124,7 @@ def _open(time):
         one = ds.sel(time=np.datetime64(time.replace(tzinfo=None)), method="nearest")
         if "depth" in one.dims:
             one = one.isel(depth=0)
-        return (one["uo"].values, one["vo"].values,
+        return (one[east].values, one[north].values,
                 ds["latitude"].values, ds["longitude"].values)
     finally:
         ds.close()
@@ -126,6 +140,7 @@ class Currents:
         self.retry_after, self.time_limit = retry_after, time_limit
         self.failed = False
         self.used = False
+        self.times = 0  # forecast times with currents, for the run's log
         self._lock = threading.Lock()
 
     def at(self, time):
@@ -149,7 +164,9 @@ class Currents:
         if got is None:
             return None
         u, v, lats, lons = got
-        self.used = True
+        with self._lock:
+            self.used = True
+            self.times += 1
         return to_grid(u, lats, lons, self.grid), to_grid(v, lats, lons, self.grid)
 
     def _limited(self, time):
