@@ -102,8 +102,7 @@ class Spec:
 
 ECMWF = Spec(
     "ecmwf", "ECMWF", "ecmwf-0p1",
-    dict({layer: (units, scale) for layer, (_, _, units, scale) in ecmwf.LAYERS.items()},
-         **CURRENTS),
+    {layer: (units, scale) for layer, (_, _, units, scale) in ecmwf.LAYERS.items()},
     ecmwf.CREDITS,
     {
         "world": "ECMWF IFS averaged to %d degree(s), every 6 hours. For an "
@@ -120,15 +119,14 @@ ECMWF = Spec(
 
 GFS = Spec(
     "gfs", "GFS", "gfs",
-    dict(WIND, **RAIN, **WAVES, **CURRENTS), GFS_CREDITS,
+    dict(WIND, **RAIN, **WAVES), GFS_CREDITS,
     {
         "world": "GFS averaged to %d degree(s), every 6 hours. For an overview "
                  "only: coasts, headlands and small features are not in it.",
         "band": "GFS at 0.5 degrees (about 55 km), every 3 hours for 2 days, then "
                 "every 6 hours. A second opinion beside ECMWF, and the backup "
                 "when ECMWF is late. Gusts are the gust at that moment; rain "
-                "is the average since the previous time. Ocean currents, when "
-                "present, are Copernicus Marine's (tide included).",
+                "is the average since the previous time.",
     },
     168, world=True, band_stride=2,
 )
