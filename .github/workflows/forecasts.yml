@@ -28,6 +28,13 @@ on:
       run:
         description: "Run to build, e.g. 2026-12-09T12 (empty = newest)"
         required: false
+      models:
+        description: "Models to build, e.g. ecmwf or gfs,icon (empty = all)"
+        required: false
+      rebuild:
+        description: "Build and publish even if the newest run is online"
+        type: boolean
+        default: false
   pull_request:
     paths:
       - "packs/**"
@@ -56,6 +63,8 @@ jobs:
       SITE_PREFIX: ${{ vars.SITE_PREFIX }}
       AREAS: ${{ vars.PACK_AREAS || 'solent' }}
       RUN: ${{ inputs.run }}
+      MODELS: ${{ inputs.models }}
+      REBUILD: ${{ inputs.rebuild && '1' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
