@@ -21,7 +21,7 @@ import urllib.request
 
 import numpy as np
 
-from . import grid, rain as rain_
+from . import copernicus, grid, rain as rain_
 
 BASE = os.environ.get("ECMWF_OPEN_DATA_URL", "https://storage.googleapis.com/ecmwf-open-data")
 RESOLUTION = "0p1"
@@ -39,7 +39,8 @@ LAYERS = {
     "wave_from": ("wave", ("mwd",), "deg", 5.0),  # mean direction, from
     # Ocean surface currents from the ocean model coupled to IFS (the way
     # the water flows, east and north parts). Ocean circulation, not
-    # tidal streams.
+    # tidal streams: used only when Copernicus Marine's currents, which
+    # include the tide, can't be had (copernicus.py).
     "current_u": ("oper", ("sve",), "m/s", 0.05),
     "current_v": ("oper", ("svn",), "m/s", 0.05),
     # Average rain (all precipitation) since the previous time, worked out
@@ -129,15 +130,24 @@ def latest_run(last_hour, now=None, has=None):
 
 
 class Source:
-    """Reads one hour's fields from ECMWF's 0.1 degree files. Tests swap
-    in a fake with the same methods."""
+    """Reads one hour's fields from ECMWF's 0.1 degree files, with the
+    ocean currents from Copernicus Marine (tide included) when its
+    credentials are set ([currents] for tests: a copernicus.Currents, or
+    None). Tests swap in a fake with the same methods."""
 
-    def __init__(self, run):
+    def __init__(self, run, currents="auto"):
         self.run = run
+        if currents == "auto":
+            currents = copernicus.Currents(grid.GLOBAL) if copernicus.configured() else None
+        self.currents = currents
         self.grid = grid.GLOBAL
         self._index = {}
         self._totals = {}
         self._lock = threading.Lock()
+
+    def extra_credits(self):
+        """Credits for data from elsewhere that went into the files."""
+        return list(copernicus.CREDITS) if self.currents and self.currents.used else []
 
     def _entries(self, stream, hour):
         key = (stream, hour)
@@ -194,6 +204,10 @@ class Source:
         rain = self.rain(hour)
         if rain is not None:
             out["rain"] = rain
+        if self.currents is not None and out:
+            c = self.currents.at(self.run.replace(tzinfo=None) + dt.timedelta(hours=hour))
+            if c is not None:  # else ECMWF's own, without the tide
+                out["current_u"], out["current_v"] = c
         return out
 
     def sea(self):

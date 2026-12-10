@@ -113,7 +113,7 @@ GFS = Spec(
                 "every 6 hours. A second opinion beside ECMWF, and the backup "
                 "when ECMWF is late. Gusts are the gust at that moment; rain "
                 "is the average since the previous time. Ocean currents, when "
-                "present, are Copernicus Marine's (they leave out the tide).",
+                "present, are Copernicus Marine's (tide included).",
     },
     168, world=True, band_stride=2,
 )
