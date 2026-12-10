@@ -1,45 +1,35 @@
-"""Temporary: print published currents at a few Channel points (diagnostic)."""
-import gzip, sys, urllib.request
+"""Temporary diagnostic: Copernicus currents at a few Channel points,
+read straight from Copernicus Marine, each variable on its own."""
 import numpy as np
-from forecast_builder import sfwx
+import copernicusmarine as cm
 
-PTS = [(49.40, -2.79), (49.75, -2.30), (50.20, -1.50), (50.05, -3.50)]
+PTS = [(49.40, -2.79), (49.75, -2.30), (50.20, -1.50)]
 KN = 1.943844
-
-def get(url):
+SETS = [
+    ("glo", "cmems_mod_glo_phy_anfc_merged-uv_PT1H-i", ["uo", "vo", "utide", "vtide", "utotal", "vtotal"]),
+    ("nws", "cmems_mod_nws_phy-cur_anfc_1.5km-2D_PT1H-i", ["uo", "vo"]),
+]
+for key, name, var in SETS:
     try:
-        raw = urllib.request.urlopen(url, timeout=60).read()
+        ds = cm.open_dataset(dataset_id=name, variables=var,
+                             minimum_latitude=49.2, maximum_latitude=50.4,
+                             minimum_longitude=-3.0, maximum_longitude=-1.3,
+                             start_datetime="2026-12-10T12:00:00",
+                             end_datetime="2026-12-10T21:00:00")
     except Exception as e:
-        print("  ", url, "->", e); return None
-    try: raw = gzip.decompress(raw)
-    except OSError: pass
-    return sfwx.unpack(raw)
-
-def show(url, hours=range(12, 25)):
-    got = get(url)
-    if not got: return
-    h, layers = got
-    print("==", url, "run", h["run"], "hours", h["hours"][:3], "...", h["hours"][-1], "n", len(h["hours"]))
-    for e in h["layers"]:
-        if e["name"].startswith("current"): print("   layer", e["name"], e["scale"], e["units"], e["grid"])
-    u, v = layers["current_u"], layers["current_v"]
-    g = next(e["grid"] for e in h["layers"] if e["name"] == "current_u")
+        print(key, "open failed:", e); continue
+    print("==", key, name, dict(ds.sizes), list(ds.data_vars))
+    for v in ds.data_vars:
+        print("  ", v, ds[v].attrs.get("standard_name"), ds[v].attrs.get("units"))
+    if "depth" in ds.dims:
+        ds = ds.isel(depth=0)
     for lat, lon in PTS:
-        r = int(round((lat - g["lat0"]) / g["dlat"])); c = int(round((lon - g["lon0"]) / g["dlon"]))
-        if not (0 <= r < g["rows"] and 0 <= c < g["cols"]): continue
-        row = []
-        for i, hr in enumerate(h["hours"]):
-            if hr in hours:
-                sp = np.hypot(u[i, r, c], v[i, r, c]) * KN
-                d = (np.degrees(np.arctan2(u[i, r, c], v[i, r, c])) + 360) % 360
-                row.append("%02dh %.2fkn/%03.0f" % (hr, sp, d) if np.isfinite(sp) else "%02dh nan" % hr)
-        print("  %.2f,%.2f:" % (lat, lon), " ".join(row))
-
-B = "https://sf-%s.pages.dev"
-for f in ("f012", "f018", "f024"):
-    show(B % "cmems-glo-maps" + "/maps/world/r1/%s.sfwx.gz" % f, hours=range(0, 200))
-show(B % "cmems-glo-maps" + "/maps/band/n45w005.h168.sfwx.gz")
-show(B % "cmems-glo-maps" + "/maps/band/n50w005.h168.sfwx.gz")
-for site in ("cmems-glo-maps", "cmems-nws-maps", "cmems-ibi-maps"):
-    for sq in ("n49w003", "n49w002", "n50w002"):
-        show(B % site + "/coast/%s.sfwx.gz" % sq)
+        p = ds.sel(latitude=lat, longitude=lon, method="nearest")
+        for t in p["time"].values[::3]:
+            q = p.sel(time=t)
+            parts = []
+            for a, b in zip(var[::2], var[1::2]):
+                u, w = float(q[a]), float(q[b])
+                parts.append("%s %.2fkn/%03.0f" % (a, np.hypot(u, w) * KN,
+                                                   (np.degrees(np.arctan2(u, w)) + 360) % 360))
+            print("  %.2f,%.2f %s  %s" % (lat, lon, str(t)[11:16], "  ".join(parts)))
