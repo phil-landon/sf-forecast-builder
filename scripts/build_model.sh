@@ -12,7 +12,9 @@
 # MODEL is gfs, ecmwf, icon or arome. --quick makes a few hours and a
 # couple of tiles, to check the tools work (pull requests).
 # Env: SITE_PREFIX (to skip a run already online), AREAS (default solent),
-# RUN (a run to build instead of the newest).
+# RUN (a run to build instead of the newest), MODELS (comma list of models
+# to build, such as "ecmwf"; empty = all), REBUILD (non-empty: build even
+# if the newest run is already online, for example after a format change).
 # Prints built=true|false to $GITHUB_OUTPUT when set.
 set -euo pipefail
 
@@ -27,12 +29,17 @@ if [ "$model" = icon-eu ]; then export ICON_EU_CACHE="${ICON_EU_CACHE:-$(mktemp 
 out="out/$site"
 say() { if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$1" >> "$GITHUB_OUTPUT"; fi; }
 
+if [ -n "${MODELS:-}" ] && [[ ",${MODELS// /}," != *",$site,"* ]]; then
+  echo "$site: not in MODELS ($MODELS): nothing to do"
+  say "built=false"; exit 0
+fi
+
 run="${RUN:-}"
 if [ -z "$run" ]; then run=$(python3 packs/latest_run.py "$model"); fi
 run_iso="${run}:00:00Z"
 echo "$model: newest run $run_iso"
 
-if [ -z "$quick" ] && [ -n "${SITE_PREFIX:-}" ] && [ -z "${RUN:-}" ]; then
+if [ -z "$quick" ] && [ -n "${SITE_PREFIX:-}" ] && [ -z "${RUN:-}" ] && [ -z "${REBUILD:-}" ]; then
   online=$(curl -fsS -A "forecast-builder/0.1" "https://${SITE_PREFIX}-${site}-maps.pages.dev/run.json" 2>/dev/null \
            | python3 -c 'import json,sys; print(json.load(sys.stdin).get("run",""))' 2>/dev/null || true)
   if [ "$online" = "$run_iso" ]; then

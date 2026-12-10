@@ -130,6 +130,12 @@ is built and nothing is published. Scheduled builds only run while the
 repository is public, where GitHub Actions minutes are free. Tests run on
 every pull request (`.github/workflows/tests.yml`).
 
+To build by hand, use **Run workflow** on the Forecasts workflow. You can
+name a run, list only some models (`models`, such as `ecmwf`), and tick
+`rebuild` to build and publish again even if the newest run is already
+online. That is useful after a change to the file format, such as a new
+layer.
+
 ## Data credit
 
 Every file carries its model's credit line in its header: ECMWF (CC BY
