@@ -54,11 +54,11 @@ jobs:
         id: build
         env:
           RUN: ${{ inputs.run }}
-          PUBLIC_MAIN_URL: ${{ vars.PUBLIC_MAIN_URL }}
+          MAIN: ${{ vars.PAGES_PROJECT_MAIN }}
         run: |
           args=(out --workers 6)
           if [ -n "$RUN" ]; then args+=(--run "$RUN"); fi
-          if [ -n "$PUBLIC_MAIN_URL" ] && [ -z "$RUN" ]; then args+=(--keep-online "$PUBLIC_MAIN_URL"); fi
+          if [ -n "$MAIN" ] && [ -z "$RUN" ]; then args+=(--keep-online "https://$MAIN.pages.dev"); fi
           python -m forecast_builder "${args[@]}"
       - name: Publish
         if: steps.build.outputs.built == 'true'
@@ -72,6 +72,9 @@ jobs:
             echo "Publishing is not set up (see README): built, not published."
             exit 0
           fi
+          # Make the projects the first time (does nothing if they exist).
+          npx --yes wrangler@4 pages project create "$COAST" --production-branch=main || true
+          npx --yes wrangler@4 pages project create "$MAIN" --production-branch=main || true
           # Coast squares first, then the main site, whose index points at them.
-          npx --yes wrangler@3 pages deploy out/coast --project-name "$COAST" --branch main --commit-dirty=true
-          npx --yes wrangler@3 pages deploy out/main --project-name "$MAIN" --branch main --commit-dirty=true
+          npx --yes wrangler@4 pages deploy out/coast --project-name "$COAST" --branch main --commit-dirty=true
+          npx --yes wrangler@4 pages deploy out/main --project-name "$MAIN" --branch main --commit-dirty=true

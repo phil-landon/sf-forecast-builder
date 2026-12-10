@@ -137,7 +137,11 @@ jobs:
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::warning::Cloudflare secrets not set: built, not published."; exit 0
           fi
-          deploy() { [ -n "$2" ] && npx --yes wrangler@4 pages deploy "$1" --project-name="$2" --branch=main --commit-dirty=true; }
+          deploy() {
+            [ -n "$2" ] || return 0
+            npx --yes wrangler@4 pages project create "$2" --production-branch=main || true
+            npx --yes wrangler@4 pages deploy "$1" --project-name="$2" --branch=main --commit-dirty=true
+          }
           if [ "${{ steps.packs.outputs.built }}" = true ] || [ "$SCHEDULED" != true ]; then deploy site "$CF_PROJECT"; fi
           [ "${{ steps.world.outputs.gfs }}" = true ] && deploy world-gfs "$WORLD_PROJECT"
           [ "${{ steps.world.outputs.ecmwf }}" = true ] && deploy world-ecmwf "$ECMWF_WORLD_PROJECT"

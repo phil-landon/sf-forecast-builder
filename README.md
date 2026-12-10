@@ -84,8 +84,8 @@ Cloudflare Pages projects. Publishing needs these repository settings:
 - Secrets: `CLOUDFLARE_API_TOKEN` (Pages edit permission) and
   `CLOUDFLARE_ACCOUNT_ID`.
 - Variables: `PAGES_PROJECT_MAIN` and `PAGES_PROJECT_COAST` (the two
-  project names) and `PUBLIC_MAIN_URL` (the main project's address, used
-  to skip a run that is already online).
+  project names; they are created on the first publish, and the main
+  one's address is used to skip a run that is already online).
 
 Without them the build still runs and checks the run, but publishes
 nothing. Scheduled builds only run while the repository is public, where
