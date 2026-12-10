@@ -53,9 +53,8 @@ ones, so a run is usually complete about 9 to 10 hours after its time.
 - `packs/build_world_tiles.py`: 5 degree world tiles at 0.25 degrees for
   GFS and ECMWF, and European tiles for ICON-EU.
 
-They write the same SFWX format. `.github/workflows/packs.yml` builds
-them after each model run and publishes them; its header lists the
-secrets and variables it needs. Run one by hand like this:
+They write the same SFWX format and are published with the rest (see
+below). Run one by hand like this:
 
 ```
 python packs/build_forecast_pack.py out/solent/gfs.sfwx --area solent --model gfs --hours 12
@@ -75,21 +74,36 @@ python -m pytest
 
 The tests use made-up fields, so they need no network.
 
-## Scheduled builds
+## Scheduled builds and sites
 
-`.github/workflows/build.yml` runs the tests on every pull request, and
-twice a day (and on demand) builds the newest run and publishes it to two
-Cloudflare Pages projects. Publishing needs these repository settings:
+`.github/workflows/forecasts.yml` builds each model after its runs come
+out and publishes it to its own Cloudflare Pages site, named from one
+setting, `SITE_PREFIX`:
 
-- Secrets: `CLOUDFLARE_API_TOKEN` (Pages edit permission) and
+| Site | Holds |
+| --- | --- |
+| `<prefix>-gfs-maps` | `packs/<area>/gfs.sfwx` (and trimmed versions), `tiles/gfs.json` and `tiles/gfs/` |
+| `<prefix>-ecmwf-maps` | `packs/<area>/ecmwf.sfwx`, `tiles/ecmwf.json` and `tiles/ecmwf/`, and `maps/` (the 0.1 degree index, world files and band tiles) |
+| `<prefix>-ecmwf-coast` | `coast/` (the 0.1 degree coast squares) |
+| `<prefix>-icon-maps` | `packs/<area>/icon-eu.sfwx`, `tiles/icon-eu.json` and `tiles/icon-eu/` |
+| `<prefix>-arome-maps` | `packs/<area>/arome.sfwx` |
+
+Every site also has `run.json`, the model run it holds. A model whose
+newest run is already online is skipped; a model that fails is not
+published, so its site keeps the last good run. `scripts/build_model.sh`
+does one model; run it by hand with `--quick` for a fast check.
+
+Settings (Settings > Secrets and variables > Actions):
+
+- Secrets: `CLOUDFLARE_API_TOKEN` (Account > Cloudflare Pages > Edit) and
   `CLOUDFLARE_ACCOUNT_ID`.
-- Variables: `PAGES_PROJECT_MAIN` and `PAGES_PROJECT_COAST` (the two
-  project names) and `PUBLIC_MAIN_URL` (the main project's address, used
-  to skip a run that is already online).
+- Variables: `SITE_PREFIX` (for example `sf`), and optionally `PACK_AREAS`
+  (default `solent`).
 
-Without them the build still runs and checks the run, but publishes
-nothing. Scheduled builds only run while the repository is public, where
-GitHub Actions minutes are free.
+Sites are created on their first publish. Without the settings everything
+is built and nothing is published. Scheduled builds only run while the
+repository is public, where GitHub Actions minutes are free. Tests run on
+every pull request (`.github/workflows/tests.yml`).
 
 ## Data credit
 
