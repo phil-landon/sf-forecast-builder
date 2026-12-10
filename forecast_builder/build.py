@@ -171,6 +171,11 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
             log("  %s: %d of %d forecast times missing" % (layer, len(hours) - got[layer], len(hours)))
     log("%s: downloaded and decoded %d forecast times in %.0f s on %r" % (
         spec.model, len(hours), time.time() - t0, g))
+    currents = getattr(source, "currents", None)
+    if currents is not None and "current_u" in spec.layers:
+        # A notice, so the check run's summary shows it.
+        log("::notice::%s: Copernicus Marine currents (with the tide) at %d of %d times" % (
+            spec.model, currents.times, len(hours)))
 
     def layers_for(south, west, size, stride, keep):
         out_grid = {"lat0": float(south), "lon0": float(west), "dlat": g.step * stride,

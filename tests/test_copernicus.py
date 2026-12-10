@@ -233,3 +233,10 @@ def test_ecmwf_without_credentials_has_no_current_source(monkeypatch):
     monkeypatch.delenv(copernicus.USER_VAR, raising=False)
     s = ecmwf.Source(RUN)
     assert s.currents is None and s.extra_credits() == []
+
+
+def test_currents_count_the_times_they_served():
+    c = copernicus.Currents(gfs.GRID, opener=lambda t: (field(0.1), field(0.1), LATS, LONS))
+    c.at(dt.datetime(2026, 12, 10, 3))
+    c.at(dt.datetime(2026, 12, 10, 6))
+    assert c.times == 2
