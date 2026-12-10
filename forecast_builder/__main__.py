@@ -19,6 +19,9 @@ def online_run(site, index_name="index.json"):
 
 
 def source_for(key, run):
+    if key.startswith("cmems-"):
+        from . import cmems
+        return cmems.Source(key, run)
     if key == "ecmwf":
         return ecmwf.Source(run)
     if key == "gfs":
@@ -32,6 +35,9 @@ def source_for(key, run):
 
 
 def latest_run(key, last_hour):
+    if key.startswith("cmems-"):
+        from . import cmems
+        return cmems.latest_run(last_hour)
     if key == "ecmwf":
         return ecmwf.latest_run(last_hour)
     if key == "gfs":

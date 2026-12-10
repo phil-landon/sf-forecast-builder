@@ -6,6 +6,10 @@
 #   <prefix>-ecmwf-coast  ECMWF 0.1 degree coast squares
 #   <prefix>-icon-maps    ICON-EU regional packs and European tiles
 #   <prefix>-arome-maps   AROME regional packs
+#   <prefix>-cmems-glo-maps  Copernicus Marine global currents (world
+#                         files, band tiles, coast squares)
+#   <prefix>-cmems-nws-maps, -cmems-ibi-maps, -cmems-med-maps  Copernicus
+#                         Marine regional currents (coast squares)
 #
 # Each site has packs/<area>/..., tiles/... and run.json (the run it holds).
 # A model whose newest run is already online is skipped. A model that fails
@@ -14,16 +18,17 @@
 # Settings: secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID;
 # variables SITE_PREFIX (for example "sf") and, optionally, PACK_AREAS
 # (default "solent"). Without them everything is built, nothing published.
-# Optional secrets COPERNICUSMARINE_SERVICE_USERNAME and _PASSWORD (a free
-# Copernicus Marine account) add backup ocean currents to the GFS files.
+# Secrets COPERNICUSMARINE_SERVICE_USERNAME and _PASSWORD (a free
+# Copernicus Marine account) are needed for the cmems-* sites.
 # Scheduled runs only happen while the repository is public (free minutes).
 
 name: Forecasts
 
 on:
   schedule:
-    # GFS and AROME every 6 h, ECMWF and ICON-EU twice a day. A wake-up
-    # with nothing new for a model ends in about a minute.
+    # GFS and AROME every 6 h, ECMWF and ICON-EU twice a day, Copernicus
+    # currents once a day. A wake-up with nothing new for a model ends in
+    # about a minute.
     - cron: "50 4,5,10,11,16,17,22,23 * * *"
   workflow_dispatch:
     inputs:
@@ -31,7 +36,7 @@ on:
         description: "Run to build, e.g. 2026-12-09T12 (empty = newest)"
         required: false
       models:
-        description: "Models to build, e.g. ecmwf or gfs,icon (empty = all)"
+        description: "Models to build, e.g. ecmwf or gfs,cmems-nws (empty = all)"
         required: false
       rebuild:
         description: "Build and publish even if the newest run is online"
@@ -60,16 +65,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [gfs, ecmwf, icon, arome]
+        model: [gfs, ecmwf, icon, arome, cmems-glo, cmems-nws, cmems-ibi, cmems-med]
     env:
       SITE_PREFIX: ${{ vars.SITE_PREFIX }}
       AREAS: ${{ vars.PACK_AREAS || 'solent' }}
       RUN: ${{ inputs.run }}
       MODELS: ${{ inputs.models }}
       REBUILD: ${{ inputs.rebuild && '1' || '' }}
-      # Ocean currents with the tide in the ECMWF and GFS files
-      # (forecast_builder/copernicus.py); without them the files have no
-      # currents.
+      # Copernicus Marine ocean currents: the cmems-* sites
+      # (forecast_builder/cmems.py), and for now still in the ECMWF and
+      # GFS files (forecast_builder/copernicus.py).
       COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
       COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
     steps:
@@ -84,7 +89,10 @@ jobs:
         id: build
         run: |
           quick=""; [ "${{ github.event_name }}" = pull_request ] && quick="--quick"
-          scripts/build_model.sh "${{ matrix.model }}" $quick
+          case "${{ matrix.model }}" in
+            cmems-*) scripts/build_currents.sh "${{ matrix.model }}" $quick ;;
+            *) scripts/build_model.sh "${{ matrix.model }}" $quick ;;
+          esac
 
       - name: Publish
         if: github.event_name != 'pull_request' && steps.build.outputs.built == 'true'

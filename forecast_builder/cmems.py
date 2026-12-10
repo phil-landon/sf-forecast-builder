@@ -1,0 +1,200 @@
+"""Ocean surface currents from Copernicus Marine, each model on its own.
+
+Four Copernicus Marine ocean forecasts, each built into its own files
+(and published on its own site), so no file mixes sources:
+
+| Key | Forecast | Files | Grid |
+| --- | --- | --- | --- |
+| cmems-glo | Global (GLOBAL_ANALYSISFORECAST_PHY_001_024) | world, band, coast | 1/12 degree |
+| cmems-nws | North-West Shelf (NWSHELF_ANALYSISFORECAST_PHY_004_013) | coast | 0.02 degree |
+| cmems-ibi | Iberia-Biscay-Ireland (IBI_ANALYSISFORECAST_PHY_005_001) | coast | 0.025 degree |
+| cmems-med | Mediterranean (MEDSEA_ANALYSISFORECAST_PHY_006_013) | coast | 0.04 degree |
+
+The current is the one a boat sails in: ocean circulation plus tide.
+The global forecast gives them apart (uo/vo and utide/vtide in its
+"surface merged currents"); its wave drift (Stokes drift) is left out,
+since it moves only the top few centimetres and a boat's speeds already
+allow for the waves. The regional forecasts have the tide in their own
+surface currents (uo/vo, instantaneous). They are moved to a regular grid
+by taking the nearest point, so narrow tidal channels keep their speed.
+
+Copernicus Marine data is free, including for commercial use, with
+credit. It needs a (free) account: COPERNICUSMARINE_SERVICE_USERNAME and
+COPERNICUSMARINE_SERVICE_PASSWORD. The forecasts are updated daily; a
+build uses the forecast from 00 UTC today.
+"""
+
+import datetime as dt
+import threading
+import time as time_mod
+
+import numpy as np
+
+from . import grid
+from .copernicus import TOLERANCE, configured, to_grid  # noqa: F401  (configured: callers)
+
+CREDIT = ("Generated using E.U. Copernicus Marine Service Information, %s. "
+          "The data has been moved to a regular grid, cut to small areas and rounded.")
+
+
+class Region:
+    """One Copernicus Marine forecast: where to read it and the grid it
+    is moved to. [datasets] are tried in order (names have changed over
+    the years); [east] and [north] are the variables added up for each
+    part of the current."""
+
+    def __init__(self, key, name, product, datasets, east, north, g):
+        self.key, self.name, self.product = key, name, product
+        self.datasets, self.east, self.north, self.grid = datasets, east, north, g
+        self.credits = ["Ocean surface currents (%s, tide included): %s" % (
+            name, CREDIT % ("%s (%s)" % (name, product)))]
+
+
+def box(south, north, west, east, step):
+    """A regional grid from [south]/[west] to [north]/[east] at [step]."""
+    return grid.Grid(south, west, step, int(round((north - south) / step)) + 1,
+                     int(round((east - west) / step)) + 1)
+
+
+REGIONS = {r.key: r for r in (
+    Region("cmems-glo", "Global Ocean Physics Analysis and Forecast",
+           "GLOBAL_ANALYSISFORECAST_PHY_001_024",
+           ["cmems_mod_glo_phy_anfc_merged-uv_PT1H-i"],
+           ("uo", "utide"), ("vo", "vtide"), grid.Grid.world(1 / 12)),
+    Region("cmems-nws", "Atlantic - European North West Shelf - Ocean Physics "
+           "Analysis and Forecast", "NWSHELF_ANALYSISFORECAST_PHY_004_013",
+           ["cmems_mod_nws_phy-cur_anfc_1.5km-2D_PT1H-i",
+            "cmems_mod_nws_phycur_anfc_1.5km-2D_PT1H-i"],
+           ("uo",), ("vo",), box(46, 62.7, -16, 13, 0.02)),
+    Region("cmems-ibi", "Atlantic-Iberian Biscay Irish - Ocean Physics Analysis "
+           "and Forecast", "IBI_ANALYSISFORECAST_PHY_005_001",
+           ["cmems_mod_ibi_phy-cur_anfc_0.027deg-2D_PT15M-i",
+            "cmems_mod_ibi_phy_anfc_0.027deg-2D_PT15M-i"],
+           ("uo",), ("vo",), box(26, 56, -19, 5, 0.025)),
+    Region("cmems-med", "Mediterranean Sea Physics Analysis and Forecast",
+           "MEDSEA_ANALYSISFORECAST_PHY_006_013",
+           ["cmems_mod_med_phy-cur_anfc_4.2km_PT15M-i",
+            "cmems_mod_med_phy-cur_anfc_4.2km-2D_PT15M-i"],
+           ("uo",), ("vo",), box(30.2, 45.96, -17.28, 36.28, 0.04)),
+)}
+
+# Longest wait for one time; past it the time is tried once more, then
+# left out.
+TIME_LIMIT = 300
+
+
+def latest_run(_last_hour=None, now=None):
+    """00 UTC today: Copernicus forecasts are updated once a day and
+    always reach well past today."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    return now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _open(region, time, state):
+    """(u, v, lats, lons) at [time] from [region], or None when the
+    forecast has no time within TOLERANCE of it."""
+    import copernicusmarine  # only needed for real builds
+
+    start, end = time - TOLERANCE, time + TOLERANCE
+    names = [state["dataset"]] if state.get("dataset") else region.datasets
+    last_error = None
+    for name in names:
+        try:
+            ds = copernicusmarine.open_dataset(
+                dataset_id=name, variables=list(region.east + region.north),
+                start_datetime=start.strftime("%Y-%m-%dT%H:%M:%S"),
+                end_datetime=end.strftime("%Y-%m-%dT%H:%M:%S"),
+            )
+        except Exception as e:  # unknown name: try the next
+            last_error = e
+            continue
+        state["dataset"] = name
+        try:
+            if ds.sizes.get("time", 0) == 0:
+                return None
+            one = ds.sel(time=np.datetime64(time.replace(tzinfo=None)), method="nearest")
+            if abs(one["time"].values - np.datetime64(time.replace(tzinfo=None))) > \
+                    np.timedelta64(int(TOLERANCE.total_seconds()), "s"):
+                return None
+            if "depth" in one.dims:
+                one = one.isel(depth=0)
+
+            def add(parts):
+                total = None
+                for p in parts:
+                    v = np.asarray(one[p].values, dtype=np.float32)
+                    total = v if total is None else total + v
+                return total
+
+            return add(region.east), add(region.north), ds["latitude"].values, ds["longitude"].values
+        finally:
+            ds.close()
+    raise last_error or RuntimeError("no dataset for %s" % region.key)
+
+
+class Source:
+    """One Copernicus forecast's currents on its region's grid, read one
+    forecast time at a time (build.build). [opener] and [g] (a smaller
+    grid) are for tests: opener is time -> (u, v, lats, lons) or None."""
+
+    def __init__(self, key, run, opener=None, log=print, retry_after=10, time_limit=TIME_LIMIT,
+                 g=None):
+        self.region = REGIONS[key]
+        self.run, self.grid, self.log = run, g or self.region.grid, log
+        state = {}
+        self.opener = opener or (lambda t: _open(self.region, t, state))
+        self.retry_after, self.time_limit = retry_after, time_limit
+        self._sea = None
+        self._lock = threading.Lock()
+        self.failures = 0
+
+    def fields(self, hour):
+        time = self.run + dt.timedelta(hours=hour)
+        got = None
+        for attempt in range(2):
+            try:
+                got = self._limited(time)
+                break
+            except Exception as e:  # network or service trouble
+                if attempt == 0:
+                    time_mod.sleep(self.retry_after)
+                    continue
+                with self._lock:
+                    self.failures += 1
+                self.log("::warning::%s: hour %d left out: %s" % (self.region.key, hour, e))
+        if got is None:
+            return {}
+        u, v, lats, lons = got
+        u = to_grid(u, lats, lons, self.grid)
+        v = to_grid(v, lats, lons, self.grid)
+        with self._lock:
+            if self._sea is None:
+                self._sea = ~np.isnan(u)
+        return {"current_u": u, "current_v": v}
+
+    def sea(self):
+        """Sea points (where the first time read had a current)."""
+        if self._sea is None:
+            return np.zeros((self.grid.rows, self.grid.cols), bool)
+        return self._sea
+
+    def _limited(self, time):
+        """self.opener(time) on a daemon thread, or TimeoutError after
+        self.time_limit seconds, so a stuck download can't hold up the
+        build."""
+        box_ = {}
+
+        def run():
+            try:
+                box_["value"] = self.opener(time)
+            except BaseException as e:  # handed back to the caller
+                box_["error"] = e
+
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        t.join(self.time_limit)
+        if t.is_alive():
+            raise TimeoutError("no answer in %.0f s" % self.time_limit)
+        if "error" in box_:
+            raise box_["error"]
+        return box_.get("value")
