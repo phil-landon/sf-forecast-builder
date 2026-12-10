@@ -1,0 +1,5 @@
+# Cloudflare Pages headers: let apps (including web apps on
+# other sites) download packs, and let them re-check every 10 minutes.
+/*
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=600
