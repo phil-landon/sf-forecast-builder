@@ -39,6 +39,7 @@ then        one block of little-endian int16 values per layer
 ## Layers
 
 ICON-EU and AROME have only the three wind layers; GFS has no currents.
+ECMWF and GFS have rain.
 
 | Name | Meaning | Units | Scale (band, coast) | Scale (world) |
 | --- | --- | --- | --- | --- |
@@ -50,6 +51,7 @@ ICON-EU and AROME have only the three wind layers; GFS has no currents.
 | `wave_from` | direction waves come from, clockwise from north (ECMWF mean, GFS peak) | degrees | 5 | 10 |
 | `current_u` | ocean surface current towards the east (ECMWF only; ocean circulation, not tidal streams) | m/s | 0.05 | 0.1 |
 | `current_v` | ocean surface current towards the north (ECMWF only) | m/s | 0.05 | 0.1 |
+| `rain` | average rain (all precipitation, as water) since the previous time (none at hour 0), from the model's running total (ECMWF `tp`, GFS `APCP`) | mm/h | 0.1 | 0.1 |
 
 ## Blocks
 

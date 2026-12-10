@@ -97,7 +97,8 @@ class FakeGfs:
         waves = np.where(self.land, np.nan, 2.0).astype(np.float32)
         return {"wind_u": self.lat / 10, "wind_v": np.full_like(self.lat, -3.0),
                 "gust": np.full_like(self.lat, 12.0), "wave_height": waves,
-                "wave_period": waves.copy(), "wave_from": np.where(self.land, np.nan, 90.0)}
+                "wave_period": waves.copy(), "wave_from": np.where(self.land, np.nan, 90.0),
+                "rain": np.full_like(self.lat, 1.5)}
 
 
 @pytest.fixture(scope="module")
@@ -117,6 +118,8 @@ def test_gfs_band_tile_is_half_degree(gfs_built):
     assert layers["wind_u"][0, 0, 0] == pytest.approx(5.0)
     assert layers["gust"][0, 0, 0] == pytest.approx(12.0)  # GFS gusts exist at hour 0
     assert layers["wave_from"][0, 0, 0] == 90
+    assert layers["rain"][1, 0, 0] == pytest.approx(1.5)
+    assert h["layers"][[e["name"] for e in h["layers"]].index("rain")]["units"] == "mm/h"
     h48, _ = read(out / "main" / "band" / "n50w005.h48.sfwx.gz")
     assert h48["hours"] == [0, 3, 6]
     assert "NOAA does not endorse" in h["credits"][0]
@@ -127,6 +130,7 @@ def test_gfs_world_files_and_index(gfs_built):
     h, layers = read(out / "main" / "world" / "r1" / "f054.sfwx.gz")
     assert h["provider"] == "gfs-map" and layers["wind_v"].shape == (1, 181, 361)
     assert np.nanmax(np.abs(layers["wind_v"] + 3.0)) < 0.26
+    assert np.nanmax(np.abs(layers["rain"] - 1.5)) < 0.06  # rain kept on the world map
     assert read(out / "main" / "world" / "r2" / "f000.sfwx.gz")[1]["wind_u"].shape == (1, 91, 181)
     with open(out / "main" / "index.json") as f:
         on_disk = json.load(f)
@@ -310,3 +314,52 @@ def test_gfs_latest_run_steps_back():
     now = dt.datetime(2026, 12, 10, 5, tzinfo=dt.timezone.utc)
     ready = dt.datetime(2026, 12, 9, 18, tzinfo=dt.timezone.utc)
     assert gfs.latest_run(168, now, lambda r, k, h: r == ready) == ready
+
+
+def test_gfs_idx_ranges_tell_rain_totals_apart():
+    text = ("595:100:d=2026120912:PRATE:surface:6-9 hour ave fcst:\n"
+            "596:200:d=2026120912:APCP:surface:6-9 hour acc fcst:\n"
+            "597:300:d=2026120912:APCP:surface:0-9 hour acc fcst:\n"
+            "598:400:d=2026120912:CSNOW:surface:9 hour fcst:\n")
+    spans = gfs.read_idx_ranges(text)
+    assert spans["APCP:surface:6-9 hour acc fcst"] == (200, 299)
+    assert spans[gfs.RAIN_TOTAL[1] % 9] == (300, 399)
+    assert gfs.read_idx(text)["APCP:surface"] == (200, 299)  # why the range is needed
+
+
+class RainGfs(gfs.Source):
+    """GFS source whose rain totals are made up: 2 mm an hour since the start."""
+
+    def __init__(self):
+        super().__init__(RUN)
+        self.asked = []
+
+    def _idx(self, kind, hour):
+        return None
+
+    def rain_total(self, hour):
+        self.asked.append(hour)
+        return np.full((gfs.GRID.rows, gfs.GRID.cols), 2.0 * hour, np.float32)
+
+
+def test_gfs_rain_is_the_average_since_the_previous_time():
+    s = RainGfs()
+    assert s.rain(0) is None
+    assert float(s.rain(3)[0, 0]) == pytest.approx(2.0)
+    assert float(s.rain(54)[0, 0]) == pytest.approx(2.0)
+    assert s.asked[-2:] == [54, 48]  # 6-hourly after 48 hours
+
+
+# -------------------------------------------------------------- rain
+
+def test_previous_hour_follows_forecast_hours():
+    hours = models.forecast_hours()
+    assert models.previous_hour(0) is None
+    for before, now in zip(hours, hours[1:]):
+        assert models.previous_hour(now) == before
+
+
+def test_rain_rate_never_negative():
+    now = np.array([3.0, 5.0, 1.0], np.float32)
+    before = np.array([0.0, 5.0, 1.02], np.float32)
+    assert models.rain_rate(now, before, 3).tolist() == pytest.approx([1.0, 0.0, 0.0])

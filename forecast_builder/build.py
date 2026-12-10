@@ -42,7 +42,7 @@ WAVE_FILL_CELLS = 1
 # World files are for looking around, so they keep only what the map
 # draws, in coarser steps: layer -> scale.
 WORLD_LAYERS = {"wind_u": 0.5, "wind_v": 0.5, "wave_height": 0.2, "wave_from": 10.0,
-                "current_u": 0.1, "current_v": 0.1}
+                "current_u": 0.1, "current_v": 0.1, "rain": 0.1}
 # Sea-only layers: points that straddle the coast take the open sea next
 # to them, so the shore doesn't read calm.
 SEA_LAYERS = ("wave_height", "wave_period", "current_u", "current_v")
@@ -160,7 +160,7 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
     hours = hours[:last + 1]
     for layer in cubes:
         cubes[layer] = cubes[layer][:last + 1]
-        if got[layer] < len(hours) - (1 if layer == "gust" else 0):
+        if got[layer] < len(hours) - (1 if layer in ("gust", "rain") else 0):
             log("  %s: %d of %d forecast times missing" % (layer, len(hours) - got[layer], len(hours)))
     log("%s: downloaded and decoded %d forecast times in %.0f s on %r" % (
         spec.model, len(hours), time.time() - t0, g))
