@@ -69,9 +69,8 @@ jobs:
       RUN: ${{ inputs.run }}
       MODELS: ${{ inputs.models }}
       REBUILD: ${{ inputs.rebuild && '1' || '' }}
-      # Copernicus Marine ocean currents: the cmems-* sites
-      # (forecast_builder/cmems.py), and for now still in the ECMWF and
-      # GFS files (forecast_builder/copernicus.py).
+      # Copernicus Marine ocean currents, the cmems-* sites only
+      # (forecast_builder/cmems.py).
       COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
       COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
     steps:

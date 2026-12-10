@@ -21,7 +21,7 @@ import urllib.request
 
 import numpy as np
 
-from . import copernicus, grid, rain as rain_
+from . import grid, rain as rain_
 
 BASE = os.environ.get("ECMWF_OPEN_DATA_URL", "https://storage.googleapis.com/ecmwf-open-data")
 RESOLUTION = "0p1"
@@ -37,9 +37,8 @@ LAYERS = {
     "wave_height": ("wave", ("swh",), "m", 0.1),
     "wave_period": ("wave", ("pp1d",), "s", 0.5),  # peak period
     "wave_from": ("wave", ("mwd",), "deg", 5.0),  # mean direction, from
-    # No ocean currents: ECMWF's own (sve/svn) leave out the tide, which
-    # is most of the current near coasts, so they mislead more than they
-    # help. The files' currents come from Copernicus Marine (copernicus.py).
+    # No ocean currents: ECMWF's own (sve/svn) leave out the tide, and
+    # Copernicus Marine's are built into files of their own (cmems.py).
     # Average rain (all precipitation) since the previous time, worked out
     # from "tp", the total since the start of the run (metres of water).
     "rain": ("oper", ("tp",), "mm/h", 0.1),
@@ -127,24 +126,15 @@ def latest_run(last_hour, now=None, has=None):
 
 
 class Source:
-    """Reads one hour's fields from ECMWF's 0.1 degree files, with ocean
-    currents from Copernicus Marine (tide included) when its credentials
-    are set (none otherwise) ([currents] for tests: a copernicus.Currents, or
-    None). Tests swap in a fake with the same methods."""
+    """Reads one hour's fields from ECMWF's 0.1 degree files. Tests swap
+    in a fake with the same methods."""
 
-    def __init__(self, run, currents="auto"):
+    def __init__(self, run):
         self.run = run
-        if currents == "auto":
-            currents = copernicus.Currents(grid.GLOBAL) if copernicus.configured() else None
-        self.currents = currents
         self.grid = grid.GLOBAL
         self._index = {}
         self._totals = {}
         self._lock = threading.Lock()
-
-    def extra_credits(self):
-        """Credits for data from elsewhere that went into the files."""
-        return list(copernicus.CREDITS) if self.currents and self.currents.used else []
 
     def _entries(self, stream, hour):
         key = (stream, hour)
@@ -201,10 +191,6 @@ class Source:
         rain = self.rain(hour)
         if rain is not None:
             out["rain"] = rain
-        if self.currents is not None and out:
-            c = self.currents.at(self.run.replace(tzinfo=None) + dt.timedelta(hours=hour))
-            if c is not None:
-                out["current_u"], out["current_v"] = c
         return out
 
     def sea(self):

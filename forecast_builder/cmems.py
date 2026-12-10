@@ -27,13 +27,72 @@ build uses the forecast from 00 UTC today.
 """
 
 import datetime as dt
+import os
 import threading
 import time as time_mod
 
 import numpy as np
 
 from . import grid
-from .copernicus import TOLERANCE, configured, to_grid  # noqa: F401  (configured: callers)
+
+USER_VAR, PASSWORD_VAR = "COPERNICUSMARINE_SERVICE_USERNAME", "COPERNICUSMARINE_SERVICE_PASSWORD"
+# Hourly values are on the hour (15-minute ones on the quarter hour), so
+# the nearest stamp is well inside this.
+TOLERANCE = dt.timedelta(minutes=45)
+
+
+def configured(env=None):
+    """True if Copernicus Marine credentials are set."""
+    env = os.environ if env is None else env
+    return bool(env.get(USER_VAR)) and bool(env.get(PASSWORD_VAR))
+
+
+def nearest_index(source, target):
+    """For each value in [target], the index of the nearest value in the
+    evenly spaced, increasing [source]; -1 where it is more than half a
+    step outside [source]."""
+    source = np.asarray(source, dtype=np.float64)
+    step = (source[-1] - source[0]) / (len(source) - 1)
+    i = np.rint((np.asarray(target, dtype=np.float64) - source[0]) / step).astype(int)
+    i[(i < 0) | (i >= len(source))] = -1
+    return i
+
+
+def to_grid(values, lats, lons, g):
+    """[values] ([lat][lon], NaN on land) on the target grid [g]. On a
+    coarser grid (0.2 degrees or more) each target point is the mean of the
+    3 x 3 source points round the nearest one (sea only); on a finer one
+    it is the nearest source point, so narrow tidal channels keep their
+    speed. NaN where no point used is sea or the source doesn't reach.
+    Longitudes wrap round the world."""
+    values = np.asarray(values, dtype=np.float32)
+    lons = np.asarray(lons, dtype=np.float64)
+    tlat = g.lat0 + g.step * np.arange(g.rows)
+    tlon = g.lon0 + g.step * np.arange(g.cols)
+    # Longitudes into the source's range, so 180 E finds 180 W.
+    span = 360.0
+    tlon = (tlon - lons[0]) % span + lons[0]
+    r, c = nearest_index(lats, tlat), nearest_index(lons, tlon)
+    if (c < 0).any():  # the last gap before wrapping round
+        c[c < 0] = 0
+    total = np.zeros((g.rows, g.cols), np.float64)
+    count = np.zeros((g.rows, g.cols), np.int32)
+    rows_ok = r >= 0
+    rr = np.where(rows_ok, r, 0)
+    n_rows, n_cols = values.shape
+    near = (0,) if g.step < 0.2 else (-1, 0, 1)
+    for dr in near:
+        ri = np.clip(rr + dr, 0, n_rows - 1)
+        for dc in near:
+            ci = (c + dc) % n_cols
+            v = values[ri][:, ci]
+            ok = ~np.isnan(v)
+            total += np.where(ok, v, 0)
+            count += ok
+    out = np.where(count > 0, total / np.maximum(count, 1), np.nan).astype(np.float32)
+    out[~rows_ok] = np.nan
+    return out
+
 
 CREDIT = ("Generated using E.U. Copernicus Marine Service Information, %s. "
           "The data has been moved to a regular grid, cut to small areas and rounded.")

@@ -39,9 +39,8 @@ then        one block of little-endian int16 values per layer
 ## Layers
 
 ICON-EU and AROME have only the three wind layers. ECMWF and GFS have
-rain. Their currents are Copernicus Marine's surface currents with the
-tide (see the README); without Copernicus Marine credentials, or when it
-fails, they have no current layers at all.
+rain. Only the Copernicus Marine models (`cmems-*`) have the current
+layers, and nothing else.
 
 | Name | Meaning | Units | Scale (band, coast) | Scale (world) |
 | --- | --- | --- | --- | --- |
@@ -51,7 +50,7 @@ fails, they have no current layers at all.
 | `wave_height` | significant wave height | m | 0.1 | 0.2 |
 | `wave_period` | peak wave period | s | 0.5 | not kept |
 | `wave_from` | direction waves come from, clockwise from north (ECMWF mean, GFS peak) | degrees | 5 | 10 |
-| `current_u` | ocean surface current towards the east (Copernicus Marine's surface currents: ocean circulation, tide and wave drift) | m/s | 0.05 | 0.1 |
+| `current_u` | ocean surface current towards the east (Copernicus Marine: ocean circulation plus tide, no wave drift) | m/s | 0.05 | 0.1 |
 | `current_v` | ocean surface current towards the north (as `current_u`) | m/s | 0.05 | 0.1 |
 | `rain` | average rain (all precipitation, as water) since the previous time (none at hour 0), from the model's running total (ECMWF `tp`, GFS `APCP`) | mm/h | 0.1 | 0.1 |
 
