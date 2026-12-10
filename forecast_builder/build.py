@@ -206,7 +206,7 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
         return name, sizes
 
     # Coast versions: "" (the common times) and, for hourly models, "s1".
-    coast_versions = {"": every if spec.coast_every_hour else common}
+    coast_versions = {"": common}
     if spec.hourly and len(common) < len(every):
         coast_versions["s1"] = every
 
@@ -262,10 +262,6 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
         "bandStep": round(band_step, 6) if spec.band_stride else None,
         "bandVersions": list(BAND_VERSIONS) if spec.band_stride else [],
         "coastStep": g.step if spec.coast else None,
-        # The times in the coast squares, when not "hours" (Copernicus
-        # currents: every hour for 2 days).
-        "coastHours": [hours[i] for i in coast_versions[""]]
-        if spec.coast and coast_versions[""] != common else None,
         "coastVersions": {v: [hours[i] for i in keep] for v, keep in coast_versions.items() if v},
         "area": {"south": g.south, "north": round(g.north, 6),
                  "west": g.west, "east": round(g.east, 6)},

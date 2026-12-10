@@ -19,10 +19,10 @@ on real runs (9 and 10 December 2026):
 | ECMWF IFS (`--model ecmwf`) | 146 / 45 KB a time (with currents and rain) | 2,186 tiles, 17 KB (`h168`), 8 KB (`h48`) | 10,814 at 0.1 degrees (about 9 km), 13 KB | 7 days | about 2 min |
 | NOAA GFS (`gfs`) | 108 / 34 KB a time (with rain) | 2,161 tiles, 16 KB / 8 KB | none | 7 days | under 1 min |
 | DWD ICON-EU (`icon`) | none | none | 1,228 at 0.0625 degrees (about 7 km), 16 KB; wind and gusts only | 5 days | under 1 min |
-| Copernicus Marine global currents (`cmems-glo`) | 1 and 2 degrees | 0.5 degrees | 1/12 degree (about 9 km), every hour for 2 days | 7 days | to be measured |
-| Copernicus Marine North-West Shelf (`cmems-nws`) | none | none | 0.02 degrees (from about 1.5 km), every hour for 2 days | 7 days | to be measured |
-| Copernicus Marine Iberia-Biscay-Ireland (`cmems-ibi`) | none | none | 0.025 degrees (from about 2.5 km), every hour for 2 days | 7 days | to be measured |
-| Copernicus Marine Mediterranean (`cmems-med`) | none | none | 0.04 degrees (from about 4 km), every hour for 2 days | 7 days | to be measured |
+| Copernicus Marine global currents (`cmems-glo`) | 1 and 2 degrees | 0.5 degrees | 1/12 degree (about 9 km); every hour, band tiles too | 7 days | about 6 min |
+| Copernicus Marine North-West Shelf (`cmems-nws`) | none | none | 0.02 degrees (from about 1.5 km), every hour | 7 days | about 3 min |
+| Copernicus Marine Iberia-Biscay-Ireland (`cmems-ibi`) | none | none | 0.025 degrees (from about 2.5 km), every hour | 7 days | about 3 min |
+| Copernicus Marine Mediterranean (`cmems-med`) | none | none | 0.04 degrees (from about 4 km), every hour | about 5 days | about 3 min |
 | Meteo-France AROME (`arome`) | none | none | 243 squares in 37.5 to 55.4 N, 12 W to 16 E at 0.025 degrees (about 2.5 km), 56 KB; wind and gusts only; plus an hourly version `<square>.s1.sfwx.gz`, 158 KB | 2 days | about 2.5 min |
 
 The coast squares of ICON-EU and AROME are the ECMWF list
@@ -80,9 +80,9 @@ Where each model comes from:
   two apart (`uo`+`utide`, `vo`+`vtide`), and its wave drift is left
   out; the North-West Shelf, Iberia-Biscay-Ireland and Mediterranean
   forecasts have the tide in their own surface currents. Moved to a
-  regular grid by the nearest point. Coast squares hold every hour to 48
-  hours, then the usual times (`coastHours` in the index), because the
-  tide turns within hours. A time that fails twice is left out with a
+  regular grid by the nearest point. Band tiles and coast squares hold every
+  hour of the week (the index's `hours`), because the tide turns within
+  hours on every day. A time that fails twice is left out with a
   warning. Each build uses the forecast from 00 UTC that day.
 - Rain (ECMWF and GFS): the average in mm an hour since the previous
   time, from each model's running total since the start of the run

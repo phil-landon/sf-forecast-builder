@@ -51,13 +51,14 @@ def test_grids_line_up_with_coast_squares():
     assert (nws.south, nws.west) == (46, -16) and nws.north == pytest.approx(62.7)
 
 
-def test_hourly_for_two_days_then_the_usual_times():
+def test_every_hour_of_the_week():
+    # The tide turns within hours on every day, so no gaps (Phil, 2026-12-10).
     hours = models.CMEMS_NWS.hours()
-    assert hours[:49] == list(range(49))
-    assert hours[49:52] == [54, 60, 66]
-    assert hours[-1] == 168
-    assert models.CMEMS_NWS.hours(6) == list(range(7))
-    assert models.CMEMS_NWS.common(hours) == models.forecast_hours(168)
+    assert hours == list(range(169))
+    assert models.CMEMS_NWS.common(hours) == hours
+    assert models.CMEMS_GLO.common(hours) == hours  # band tiles too
+    # Other models are unchanged.
+    assert models.ICON_EU.common(models.ICON_EU.hours()) == models.forecast_hours(120)
 
 
 def test_latest_run_is_midnight_today():
@@ -98,8 +99,7 @@ def test_build_coast_squares_every_hour(tmp_path):
                         coast_base="../coast/", coast_list=_list(tmp_path, ["n50w002", "n51w001"]))
     assert asked[0] == RUN and len(asked) == 10
     assert index["provider"] == "cmems-nws"
-    assert index["hours"] == [0, 3, 6, 9]
-    assert index["coastHours"] == list(range(10))
+    assert index["hours"] == list(range(10))
     assert index["coastVersions"] == {}
     assert index["worldDegrees"] == [] and index["bandTiles"] == []
     squares = json.load(open(tmp_path / "main" / "coast.json"))["squares"]
@@ -139,6 +139,19 @@ def test_a_failing_time_is_tried_twice_then_left_out():
     assert len(calls) == 2 and src.failures == 1
     assert "left out" in logs[0]
     assert not src.sea().any()
+
+
+def test_times_past_the_end_of_the_forecast_are_left_out_quietly():
+    logs, calls = [], []
+
+    def opener(t):
+        calls.append(t)
+        raise ValueError("Some of your subset selection [...] for the time dimension "
+                         "exceed the dataset coordinates [...]")
+
+    src = cmems.Source("cmems-med", RUN, opener=opener, log=logs.append, retry_after=0, g=small())
+    assert src.fields(150) == {}
+    assert len(calls) == 1 and logs == [] and src.failures == 0
 
 
 def test_open_adds_circulation_and_tide_and_tries_other_names(monkeypatch):
