@@ -110,9 +110,9 @@ def test_coast_square_full_detail_and_wave_fill(built):
     # its north edge (40.0 N) is land; waves there are filled from the sea
     assert not np.isnan(layers["wave_height"][1]).any()
     assert layers["wave_height"][1, -1, 3] == pytest.approx(1.5)
-    # ocean currents are filled the same way
-    assert layers["current_u"][1, -1, 3] == pytest.approx(0.5)
-    assert layers["current_v"][1, -1, 3] == pytest.approx(0.0)
+    # ECMWF's files hold only ECMWF's data: no currents, even when a
+    # source offers them (Copernicus's have files of their own, cmems.py)
+    assert "current_u" not in layers and "current_v" not in layers
 
 
 def test_band_tile_leaves_inland_waves_empty(built):
@@ -121,9 +121,7 @@ def test_band_tile_leaves_inland_waves_empty(built):
     waves = layers["wave_height"][1]
     assert waves[-1, 4] == pytest.approx(1.5)  # 45.0 N, sea
     assert np.isnan(waves[-2, 4])  # 44.5 N, land well away from the sea
-    currents = layers["current_u"][1]
-    assert currents[-1, 4] == pytest.approx(0.5)
-    assert np.isnan(currents[-2, 4])
+    assert "current_u" not in layers
 
 
 def test_world_files(built):
@@ -134,9 +132,7 @@ def test_world_files(built):
     assert np.nanmax(np.abs(layers["wind_v"] - 2.0)) < 0.051
     h2, l2 = read(out / "main" / "world" / "r2" / "f000.sfwx.gz")
     assert l2["wind_u"].shape == (1, 91, 181) and "gust" not in l2
-    # the world files carry the ocean currents too, in 0.1 m/s steps
-    assert np.nanmax(np.abs(layers["current_u"] - 0.5)) < 0.051
-    assert "current_v" in l2
+    assert "current_u" not in layers and "current_u" not in l2
     # and rain, except at hour 0
     assert np.nanmax(np.abs(layers["rain"] - 0.8)) < 0.051 and "rain" not in l2
     assert not os.path.exists(out / "main" / "world" / "r1" / "f003.sfwx.gz")

@@ -52,7 +52,7 @@ def test_grids_line_up_with_coast_squares():
 
 
 def test_every_hour_of_the_week():
-    # The tide turns within hours on every day, so no gaps (Phil, 2026-12-10).
+    # The tide turns within hours on every day, so no gaps.
     hours = models.CMEMS_NWS.hours()
     assert hours == list(range(169))
     assert models.CMEMS_NWS.common(hours) == hours

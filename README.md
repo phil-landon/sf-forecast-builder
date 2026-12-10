@@ -16,7 +16,7 @@ on real runs (9 and 10 December 2026):
 
 | Model | World | Band tiles | Coast squares | Ahead | Run time |
 | --- | --- | --- | --- | --- | --- |
-| ECMWF IFS (`--model ecmwf`) | 146 / 45 KB a time (with currents and rain) | 2,186 tiles, 17 KB (`h168`), 8 KB (`h48`) | 10,814 at 0.1 degrees (about 9 km), 13 KB | 7 days | about 2 min |
+| ECMWF IFS (`--model ecmwf`) | about 130 / 40 KB a time (with rain) | 2,186 tiles, 17 KB (`h168`), 8 KB (`h48`) | 10,814 at 0.1 degrees (about 9 km), 13 KB | 7 days | about 2 min |
 | NOAA GFS (`gfs`) | 108 / 34 KB a time (with rain) | 2,161 tiles, 16 KB / 8 KB | none | 7 days | under 1 min |
 | DWD ICON-EU (`icon`) | none | none | 1,228 at 0.0625 degrees (about 7 km), 16 KB; wind and gusts only | 5 days | under 1 min |
 | Copernicus Marine global currents (`cmems-glo`) | 1 and 2 degrees | 0.5 degrees | 1/12 degree (about 9 km); every hour, band tiles too | 7 days | about 6 min |
@@ -63,19 +63,13 @@ Where each model comes from:
 - GFS: NOAA's copy on Amazon S3, 0.25 degree atmosphere and GFS-Wave
   files with a text `.idx` per step. GFS gusts are the gust at that
   moment; ECMWF's and ICON-EU's are the strongest since the previous time.
-- Ocean currents in the ECMWF and GFS files: with Copernicus Marine
-  credentials (secrets `COPERNICUSMARINE_SERVICE_USERNAME` and
-  `COPERNICUSMARINE_SERVICE_PASSWORD`, a free account) both take their
-  surface currents from the Copernicus Marine global ocean forecast
-  (GLOBAL_ANALYSISFORECAST_PHY_001_024, "surface merged currents": ocean
-  circulation plus tide plus wave drift, 1/12 degree, hourly, 10 days),
-  read with the `copernicusmarine` toolbox (`forecast_builder/copernicus.py`):
-  the nearest point on ECMWF's 0.1 degree grid, a 3 x 3 average on GFS's
-  0.25 degree grid. Without the credentials, or if Copernicus fails, the
-  files have no currents: ECMWF's own (`sve`/`svn`) are not used, as
-  they leave out the tide. Files with them carry the Copernicus credit.
+- No ocean currents in the weather models' files: each model's files hold
+  only its own data. ECMWF's own currents (`sve`/`svn`) leave out the
+  tide and are not read; Copernicus Marine's have files of their own.
 - Copernicus Marine currents, each forecast on its own site
-  (`forecast_builder/cmems.py`; same credentials): the current a boat
+  (`forecast_builder/cmems.py`; needs a free Copernicus Marine account,
+  secrets `COPERNICUSMARINE_SERVICE_USERNAME` and
+  `COPERNICUSMARINE_SERVICE_PASSWORD`): the current a boat
   sails in, ocean circulation plus tide. The global forecast gives the
   two apart (`uo`+`utide`, `vo`+`vtide`), and its wave drift is left
   out; the North-West Shelf, Iberia-Biscay-Ireland and Mediterranean
@@ -158,8 +152,8 @@ layer.
 
 Every file carries its model's credit line in its header: ECMWF (CC BY
 4.0), NOAA (GFS; NOAA does not endorse any product), DWD (ICON-EU, CC BY
-4.0) and Meteo-France (AROME, Licence Ouverte 2.0). The cmems-* files,
-and ECMWF and GFS files with currents, carry "Generated using E.U. Copernicus Marine Service
+4.0) and Meteo-France (AROME, Licence Ouverte 2.0). The cmems-* files
+carry "Generated using E.U. Copernicus Marine Service
 Information" (Copernicus Marine Service licence: free, including
 commercial use, with credit).
 
