@@ -34,11 +34,16 @@ LAYERS = {
     "wave_height": ("wave", ("swh",), "m", 0.1),
     "wave_period": ("wave", ("pp1d",), "s", 0.5),  # peak period
     "wave_from": ("wave", ("mwd",), "deg", 5.0),  # mean direction, from
+    # Ocean surface currents from the ocean model coupled to IFS (the way
+    # the water flows, east and north parts). Ocean circulation, not
+    # tidal streams.
+    "current_u": ("oper", ("sve",), "m/s", 0.05),
+    "current_v": ("oper", ("svn",), "m/s", 0.05),
 }
 LAND_MASK = ("oper", "lsm")
 
 CREDITS = [
-    "Wind and wave forecasts: ECMWF open data, IFS model. Copyright European "
+    "Wind, wave and ocean current forecasts: ECMWF open data, IFS model. Copyright European "
     "Centre for Medium-Range Weather Forecasts (ECMWF), licensed under CC BY "
     "4.0. The data has been cut to small areas and rounded. ECMWF accepts no "
     "liability for errors or omissions in the data.",
