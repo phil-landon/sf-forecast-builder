@@ -14,7 +14,7 @@ then        one block of little-endian int16 values per layer
 
 ```json
 {
-  "provider": "ecmwf-0p1", "model": "ECMWF", "format": 1, "kind": "band",
+  "provider": "ecmwf-band", "model": "ECMWF", "format": 1, "kind": "band",
   "run": "2026-12-09T12:00:00Z", "created": "2026-12-09T22:10:00Z",
   "area": {"key": "band-n50w005", "name": "ECMWF 0.5 degree",
            "south": 50, "north": 55, "west": -5, "east": 0},
@@ -29,6 +29,10 @@ then        one block of little-endian int16 values per layer
 ```
 
 - `kind`: `world`, `band` or `coast`.
+- `provider`: `ecmwf-map` (world files), `ecmwf-band` (band tiles) or
+  `ecmwf-coast` (coast squares), so a reader can tell the grids apart from
+  the file alone. The index `ecmwf-0p1.json` keeps `"provider":
+  "ecmwf-0p1"` and lists these under `providers`.
 - `hours`: forecast hours after `run`, one per time in each block.
 - `format`: bumped when readers need to know about a change.
 
