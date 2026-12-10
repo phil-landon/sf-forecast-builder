@@ -7,7 +7,7 @@ model is cut the same way, into up to three kinds of file:
 
 | Files | What | Times |
 | --- | --- | --- |
-| **World** (`main/world/r1/f006.sfwx.gz`, `r2/`) | whole world, one file per time, 1 and 2 degrees (means of the model's squares); wind, rain, waves and (ECMWF) currents only | every 6 h |
+| **World** (`main/world/r1/f006.sfwx.gz`, `r2/`) | whole world, one file per time, 1 and 2 degrees (means of the model's squares); wind, rain, waves and currents only | every 6 h |
 | **Band tiles** (`main/band/n50w005.h168.sfwx.gz`, `.h48`) | 5 x 5 degree tiles with sea, 0.5 degrees, for the area round a route | every 3 h to 48 h, then every 6 h |
 | **Coast squares** (`coast/coast/n50w002.sfwx.gz`) | 1 x 1 degree squares with sea and land within one square, at the model's full grid | as the band tiles |
 
@@ -59,6 +59,15 @@ Where each model comes from:
 - GFS: NOAA's copy on Amazon S3, 0.25 degree atmosphere and GFS-Wave
   files with a text `.idx` per step. GFS gusts are the gust at that
   moment; ECMWF's and ICON-EU's are the strongest since the previous time.
+- Backup ocean currents in the GFS files: GFS has no ocean model, so with
+  Copernicus Marine credentials (secrets `COPERNICUSMARINE_SERVICE_USERNAME`
+  and `COPERNICUSMARINE_SERVICE_PASSWORD`, a free account) the GFS files
+  also get surface currents from the Copernicus Marine global ocean
+  forecast (GLOBAL_ANALYSISFORECAST_PHY_001_024, 1/12 degree, hourly,
+  10 days), read with the `copernicusmarine` toolbox and averaged onto
+  GFS's 0.25 degree grid (`forecast_builder/copernicus.py`). Without the
+  credentials, or if Copernicus fails, GFS is built without currents.
+  Files with them carry the Copernicus credit as well.
 - Rain (ECMWF and GFS): the average in mm an hour since the previous
   time, from each model's running total since the start of the run
   (`forecast_builder/rain.py`). ICON-EU and AROME files have no rain.
@@ -124,7 +133,8 @@ does one model; run it by hand with `--quick` for a fast check.
 Settings (Settings > Secrets and variables > Actions):
 
 - Secrets: `CLOUDFLARE_API_TOKEN` (Account > Cloudflare Pages > Edit) and
-  `CLOUDFLARE_ACCOUNT_ID`.
+  `CLOUDFLARE_ACCOUNT_ID`; optionally `COPERNICUSMARINE_SERVICE_USERNAME`
+  and `COPERNICUSMARINE_SERVICE_PASSWORD` for GFS's backup currents.
 - Variables: `SITE_PREFIX` (for example `sf`), and optionally `PACK_AREAS`
   (default `solent`).
 
@@ -143,7 +153,10 @@ layer.
 
 Every file carries its model's credit line in its header: ECMWF (CC BY
 4.0), NOAA (GFS; NOAA does not endorse any product), DWD (ICON-EU, CC BY
-4.0) and Meteo-France (AROME, Licence Ouverte 2.0).
+4.0) and Meteo-France (AROME, Licence Ouverte 2.0). GFS files with backup
+currents also carry "Generated using E.U. Copernicus Marine Service
+Information" (Copernicus Marine Service licence: free, including
+commercial use, with credit).
 
 The ECMWF files contain ECMWF open data, licensed under CC BY 4.0. Copyright European
 Centre for Medium-Range Weather Forecasts (ECMWF). ECMWF accepts no

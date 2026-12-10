@@ -2,3 +2,4 @@ eccodes>=2.0
 eccodeslib
 numpy>=1.26
 scipy
+copernicusmarine>=2.0  # backup ocean currents in the GFS files (needs an account)

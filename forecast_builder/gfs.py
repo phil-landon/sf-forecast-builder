@@ -13,7 +13,7 @@ import threading
 
 import numpy as np
 
-from . import grid, rain as rain_
+from . import copernicus, grid, rain as rain_
 from .ecmwf import fetch
 
 BUCKET = os.environ.get("GFS_URL", "https://noaa-gfs-bdp-pds.s3.amazonaws.com")
@@ -83,13 +83,22 @@ def latest_run(last_hour, now=None, has=None):
 
 
 class Source:
-    """Reads one hour's GFS fields on the 0.25 degree global grid."""
+    """Reads one hour's GFS fields on the 0.25 degree global grid, with
+    backup ocean currents from Copernicus Marine when its credentials are
+    set ([currents] for tests: a copernicus.Currents, or None)."""
 
-    def __init__(self, run):
+    def __init__(self, run, currents="auto"):
         self.run = run
         self.grid = GRID
         self._totals = {}
         self._lock = threading.Lock()
+        if currents == "auto":
+            currents = copernicus.Currents(GRID) if copernicus.configured() else None
+        self.currents = currents
+
+    def extra_credits(self):
+        """Credits for data from elsewhere that went into the files."""
+        return list(copernicus.CREDITS) if self.currents and self.currents.used else []
 
     def _idx(self, kind, hour):
         raw = fetch(url(self.run, kind, hour) + ".idx")
@@ -140,6 +149,10 @@ class Source:
         rain = self.rain(hour)
         if rain is not None:
             out["rain"] = rain
+        if self.currents is not None and out:
+            c = self.currents.at(self.run.replace(tzinfo=None) + dt.timedelta(hours=hour))
+            if c is not None:
+                out["current_u"], out["current_v"] = c
         return out
 
     def sea(self):
