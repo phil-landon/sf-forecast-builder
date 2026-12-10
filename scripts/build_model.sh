@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Builds every file for one model into out/<site>/ (and out/ecmwf-coast/
+# for ECMWF's coast squares), ready to publish as the site
+# "<prefix>-<site>-maps" (coast: "<prefix>-ecmwf-coast").
+#
+#   scripts/build_model.sh MODEL [--quick]
+#
+# MODEL is gfs, ecmwf, icon or arome. --quick makes a few hours and a
+# couple of tiles, to check the tools work (pull requests).
+# Env: SITE_PREFIX (to skip a run already online), AREAS (default solent),
+# RUN (a run to build instead of the newest).
+# Prints built=true|false to $GITHUB_OUTPUT when set.
+set -euo pipefail
+
+site="$1"; quick="${2:-}"
+case "$site" in
+  gfs) model=gfs ;; ecmwf) model=ecmwf ;; icon) model=icon-eu ;; arome) model=arome ;;
+  *) echo "unknown model $site" >&2; exit 2 ;;
+esac
+areas="${AREAS:-solent}"
+out="out/$site"
+say() { if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$1" >> "$GITHUB_OUTPUT"; fi; }
+
+run="${RUN:-}"
+if [ -z "$run" ]; then run=$(python3 packs/latest_run.py "$model"); fi
+run_iso="${run}:00:00Z"
+echo "$model: newest run $run_iso"
+
+if [ -z "$quick" ] && [ -n "${SITE_PREFIX:-}" ] && [ -z "${RUN:-}" ]; then
+  online=$(curl -fsS -A "forecast-builder/0.1" "https://${SITE_PREFIX}-${site}-maps.pages.dev/run.json" 2>/dev/null \
+           | python3 -c 'import json,sys; print(json.load(sys.stdin).get("run",""))' 2>/dev/null || true)
+  if [ "$online" = "$run_iso" ]; then
+    echo "$model run $run_iso is already online: nothing to do"
+    say "built=false"; exit 0
+  fi
+fi
+
+rm -rf "$out"; mkdir -p "$out"
+
+# Regional packs
+pack_hours=120; [ "$model" = arome ] && pack_hours=48
+[ -n "$quick" ] && pack_hours=12 && [ "$model" = arome ] && pack_hours=6
+for area in ${areas//,/ }; do
+  mkdir -p "$out/packs/$area"
+  python3 packs/build_forecast_pack.py "$out/packs/$area/$model.sfwx" \
+    --area "$area" --model "$model" --run "$run" --hours "$pack_hours"
+done
+
+# 0.25 degree (and ICON-EU European) tiles
+if [ "$model" != arome ]; then
+  if [ -n "$quick" ]; then tiles=(--hours 12 --only n50w005,n45w010); else tiles=(); fi
+  python3 packs/build_world_tiles.py "$out/tiles" --model "$model" --run "$run" "${tiles[@]}"
+fi
+
+# ECMWF 0.1 degree world files, band tiles and coast squares
+if [ "$model" = ecmwf ]; then
+  tmp=$(mktemp -d)
+  if [ -n "$quick" ]; then fine=(--hours 6 --band n50w005 --coast n50w002); else fine=(--workers 6); fi
+  python3 -m forecast_builder "$tmp" --run "$run" "${fine[@]}"
+  mv "$tmp/main" "$out/maps"
+  rm -rf out/ecmwf-coast; mkdir -p out/ecmwf-coast
+  mv "$tmp/coast/coast" out/ecmwf-coast/coast
+  cp packs/site/_headers out/ecmwf-coast/
+  printf '{"model":"ecmwf","run":"%s"}\n' "$run_iso" > out/ecmwf-coast/run.json
+  rm -rf "$tmp"
+fi
+
+cp packs/site/_headers "$out/"
+# run.json goes in last: it says the whole site is from this run.
+printf '{"model":"%s","run":"%s"}\n' "$model" "$run_iso" > "$out/run.json"
+echo "$model: built run $run_iso into $out"
+say "built=true"

@@ -1,0 +1,90 @@
+# Builds and publishes every model's forecast files, one site per model:
+#
+#   <prefix>-gfs-maps     GFS regional packs and 0.25 degree world tiles
+#   <prefix>-ecmwf-maps   ECMWF regional packs, 0.25 degree world tiles and
+#                         the 0.1 degree world files and band tiles (maps/)
+#   <prefix>-ecmwf-coast  ECMWF 0.1 degree coast squares
+#   <prefix>-icon-maps    ICON-EU regional packs and European tiles
+#   <prefix>-arome-maps   AROME regional packs
+#
+# Each site has packs/<area>/..., tiles/... and run.json (the run it holds).
+# A model whose newest run is already online is skipped. A model that fails
+# is not published, so its site keeps the last good run.
+#
+# Settings: secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID;
+# variables SITE_PREFIX (for example "sf") and, optionally, PACK_AREAS
+# (default "solent"). Without them everything is built, nothing published.
+# Scheduled runs only happen while the repository is public (free minutes).
+
+name: Forecasts
+
+on:
+  schedule:
+    # GFS and AROME every 6 h, ECMWF and ICON-EU twice a day. A wake-up
+    # with nothing new for a model ends in about a minute.
+    - cron: "50 4,5,10,11,16,17,22,23 * * *"
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "Run to build, e.g. 2026-12-09T12 (empty = newest)"
+        required: false
+  pull_request:
+    paths:
+      - "packs/**"
+      - "forecast_builder/**"
+      - "scripts/**"
+      - ".github/workflows/forecasts.yml"
+
+concurrency:
+  group: forecasts-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  model:
+    name: ${{ matrix.model }}
+    if: github.event_name != 'schedule' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [gfs, ecmwf, icon, arome]
+    env:
+      SITE_PREFIX: ${{ vars.SITE_PREFIX }}
+      AREAS: ${{ vars.PACK_AREAS || 'solent' }}
+      RUN: ${{ inputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Build
+        id: build
+        run: |
+          quick=""; [ "${{ github.event_name }}" = pull_request ] && quick="--quick"
+          scripts/build_model.sh "${{ matrix.model }}" $quick
+
+      - name: Publish
+        if: github.event_name != 'pull_request' && steps.build.outputs.built == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MODEL: ${{ matrix.model }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$SITE_PREFIX" ]; then
+            echo "::warning::Publishing not set up (see the top of this file): built, not published."; exit 0
+          fi
+          deploy() {
+            npx --yes wrangler@4 pages project create "$2" --production-branch=main || true
+            npx --yes wrangler@4 pages deploy "$1" --project-name="$2" --branch=main --commit-dirty=true
+          }
+          # Coast squares first: the main ECMWF site's index points at them.
+          if [ "$MODEL" = ecmwf ]; then deploy out/ecmwf-coast "$SITE_PREFIX-ecmwf-coast"; fi
+          deploy "out/$MODEL" "$SITE_PREFIX-$MODEL-maps"
+          echo "### Published https://$SITE_PREFIX-$MODEL-maps.pages.dev/run.json" >> "$GITHUB_STEP_SUMMARY"
