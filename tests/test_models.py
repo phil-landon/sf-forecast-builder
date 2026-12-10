@@ -258,6 +258,7 @@ def test_arome_reads_grouped_files_and_joins_gust_parts():
     server = FakeServer({arome.group_url(RUN, 0, 6): body})
     src = arome.Source(RUN, read=server)
     assert src.layout() == "grouped"
+    src.prefetch([0, 3, 9])  # 9's group is missing: no error
     f3 = src.fields(3)
     assert set(f3) == {"wind_u", "wind_v", "gust"}
     assert src.grid.same_as(grid.Grid(55.35, -12.0, 0.025, 3, 4))
