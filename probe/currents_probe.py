@@ -33,3 +33,23 @@ for key, name, var in SETS:
                 parts.append("%s %.2fkn/%03.0f" % (a, np.hypot(u, w) * KN,
                                                    (np.degrees(np.arctan2(u, w)) + 360) % 360))
             print("  %.2f,%.2f %s  %s" % (lat, lon, str(t)[11:16], "  ".join(parts)))
+
+# What the published world files hold: the builder's own steps.
+import datetime as dt
+from forecast_builder import cmems, grid
+src = cmems.Source("cmems-glo", dt.datetime(2026, 12, 10, tzinfo=dt.timezone.utc))
+for hour in (12, 18):
+    f = src.fields(hour)
+    g = src.grid
+    for d in (1, 2):
+        cu = grid.coarse(grid.fill_from_neighbours(f["current_u"], 1), d, step=g.step)
+        cv = grid.coarse(grid.fill_from_neighbours(f["current_v"], 1), d, step=g.step)
+        for lat in (49, 50):
+            for lon in (-4, -3, -2):
+                if lat % d or lon % d: continue
+                r, c = int((lat + 90) / d), int((lon + 180) / d)
+                u, v = cu[r, c], cv[r, c]
+                print("world r%d %02dh %d,%d: %.2fkn/%03.0f" % (d, hour, lat, lon, np.hypot(u, v) * KN,
+                      (np.degrees(np.arctan2(u, v)) + 360) % 360))
+    r = int(round((49.40 - g.lat0) / g.step)); c = int(round((-2.79 - g.lon0) / g.step))
+    print("full grid %02dh 49.40,-2.79: %.2fkn" % (hour, np.hypot(f["current_u"][r, c], f["current_v"][r, c]) * KN))
