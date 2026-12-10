@@ -39,6 +39,7 @@ class FakeSource:
                "current_v": np.where(self.land, np.nan, 0.0).astype(np.float32)}
         if hour:
             out["gust"] = np.full_like(self.lat, 9.0)
+            out["rain"] = np.full_like(self.lat, 0.8)
         return out
 
 
@@ -93,6 +94,8 @@ def test_band_tile_values_and_versions(built):
     assert u[2, -1, 0] == pytest.approx(5.5 + 6)  # 55 N at hour 6
     assert np.isnan(layers["gust"][0]).all() and layers["gust"][1, 0, 0] == pytest.approx(9.0)
     assert layers["wave_from"][1, 0, 0] == 270
+    # rain, in mm an hour, none at hour 0 (nothing has fallen yet)
+    assert np.isnan(layers["rain"][0]).all() and layers["rain"][1, 0, 0] == pytest.approx(0.8)
     h48, _ = read(out / "main" / "band" / "n50w005.h48.sfwx.gz")
     assert h48["hours"] == [0, 3, 6]
 
@@ -134,6 +137,8 @@ def test_world_files(built):
     # the world files carry the ocean currents too, in 0.1 m/s steps
     assert np.nanmax(np.abs(layers["current_u"] - 0.5)) < 0.051
     assert "current_v" in l2
+    # and rain, except at hour 0
+    assert np.nanmax(np.abs(layers["rain"] - 0.8)) < 0.051 and "rain" not in l2
     assert not os.path.exists(out / "main" / "world" / "r1" / "f003.sfwx.gz")
 
 

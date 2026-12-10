@@ -14,11 +14,14 @@ the 06 and 18 UTC runs stop at 90 hours, so only 00 and 12 are used.
 import datetime as dt
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
 
-from . import grid
+import numpy as np
+
+from . import grid, rain as rain_
 
 BASE = os.environ.get("ECMWF_OPEN_DATA_URL", "https://storage.googleapis.com/ecmwf-open-data")
 RESOLUTION = "0p1"
@@ -39,11 +42,16 @@ LAYERS = {
     # tidal streams.
     "current_u": ("oper", ("sve",), "m/s", 0.05),
     "current_v": ("oper", ("svn",), "m/s", 0.05),
+    # Average rain (all precipitation) since the previous time, worked out
+    # from "tp", the total since the start of the run (metres of water).
+    "rain": ("oper", ("tp",), "mm/h", 0.1),
 }
+# Layers made from two forecast times rather than read as they are.
+DERIVED = ("rain",)
 LAND_MASK = ("oper", "lsm")
 
 CREDITS = [
-    "Wind, wave and ocean current forecasts: ECMWF open data, IFS model. Copyright European "
+    "Wind, rain, wave and ocean current forecasts: ECMWF open data, IFS model. Copyright European "
     "Centre for Medium-Range Weather Forecasts (ECMWF), licensed under CC BY "
     "4.0. The data has been cut to small areas and rounded. ECMWF accepts no "
     "liability for errors or omissions in the data.",
@@ -128,6 +136,8 @@ class Source:
         self.run = run
         self.grid = grid.GLOBAL
         self._index = {}
+        self._totals = {}
+        self._lock = threading.Lock()
 
     def _entries(self, stream, hour):
         key = (stream, hour)
@@ -145,15 +155,45 @@ class Source:
         raw = fetch(url(self.run, stream, hour), entries[name])
         return None if raw is None else grid.decode_global(raw)
 
+    def rain_total(self, hour):
+        """Rain since the start of the run at [hour], in mm (0 at hour 0),
+        or None. Kept, as the next time needs it too."""
+        if hour == 0:
+            return np.zeros((self.grid.rows, self.grid.cols), np.float32)
+        with self._lock:
+            if hour in self._totals:
+                return self._totals[hour]
+        stream, names, _, _ = LAYERS["rain"]
+        vals = self.field(stream, names, hour)
+        total = None if vals is None else vals * 1000.0  # metres -> mm
+        with self._lock:
+            self._totals[hour] = total
+        return total
+
+    def rain(self, hour):
+        """Average rain in mm an hour since the previous forecast time."""
+        before = rain_.previous_hour(hour)
+        if before is None:
+            return None
+        now, then = self.rain_total(hour), self.rain_total(before)
+        if now is None or then is None:
+            return None
+        return rain_.rain_rate(now, then, hour - before)
+
     def fields(self, hour):
         """{layer: float32 array on self.grid} for one forecast hour."""
         out = {}
         for layer, (stream, names, _, _) in LAYERS.items():
             if layer == "gust" and hour == 0:
                 continue  # "strongest since the last step" means nothing at the start
+            if layer in DERIVED:
+                continue
             vals = self.field(stream, names, hour)
             if vals is not None:
                 out[layer] = vals
+        rain = self.rain(hour)
+        if rain is not None:
+            out["rain"] = rain
         return out
 
     def sea(self):

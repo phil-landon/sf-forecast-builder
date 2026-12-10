@@ -42,7 +42,7 @@ WAVE_FILL_CELLS = 1
 # World files are for looking around, so they keep only what the map
 # draws, in coarser steps: layer -> scale.
 WORLD_LAYERS = {"wind_u": 0.5, "wind_v": 0.5, "wave_height": 0.2, "wave_from": 10.0,
-                "current_u": 0.1, "current_v": 0.1}
+                "current_u": 0.1, "current_v": 0.1, "rain": 0.1}
 # Sea-only layers: points that straddle the coast take the open sea next
 # to them, so the shore doesn't read calm.
 SEA_LAYERS = ("wave_height", "wave_period", "current_u", "current_v")
@@ -54,12 +54,12 @@ def world_hours(hours):
     return [h for h in hours if h % WORLD_EVERY_HOURS == 0]
 
 
-def header(spec, kind, area, hours, run_iso, created, degrees=None):
+def header(spec, kind, area, hours, run_iso, created, degrees=None, credits=None):
     note = spec.notes[kind]
     return {
         "provider": spec.providers[kind], "model": spec.model, "run": run_iso,
         "created": created, "format": FORMAT, "kind": kind, "area": area,
-        "hours": hours, "credits": spec.credits,
+        "hours": hours, "credits": credits if credits is not None else spec.credits,
         "notes": [note % degrees if kind == "world" else note],
     }
 
@@ -69,7 +69,7 @@ def area(key, name, south, west, size):
             "west": west, "east": west + size}
 
 
-def world_file(spec, g, fields, degrees, hour, run_iso, created):
+def world_file(spec, g, fields, degrees, hour, run_iso, created, credits=None):
     """One world file (one forecast time) at [degrees]."""
     layers = []
     n = int(180 / degrees) + 1
@@ -82,7 +82,7 @@ def world_file(spec, g, fields, degrees, hour, run_iso, created):
         c = grid.coarse(fields[layer], degrees, direction=(layer == "wave_from"), step=g.step)
         layers.append((layer, units, scale, out_grid, grid.quantise(c, scale)[None]))
     h = header(spec, "world", area("world-%dd" % degrees, "World", -90, -180, 0), [hour],
-               run_iso, created, degrees)
+               run_iso, created, degrees, credits)
     h["area"].update(north=90, east=180)
     return gzip.compress(pack(h, layers), 6, mtime=0)
 
@@ -117,6 +117,12 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
     lock = threading.Lock()
     state = {"grid": None}
 
+    def credits_now():
+        """The model's credits, plus any for data from elsewhere that went
+        into the files (GFS's backup currents)."""
+        extra = source.extra_credits() if hasattr(source, "extra_credits") else []
+        return spec.credits + [c for c in extra if c not in spec.credits]
+
     def one(t):
         hour = hours[t]
         fields = {k: v for k, v in source.fields(hour).items() if k in spec.layers}
@@ -139,7 +145,7 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
         sizes = {}
         if hour in wh:
             for d in WORLD_DEGREES:
-                data = world_file(spec, g, fields, d, hour, run_iso, created)
+                data = world_file(spec, g, fields, d, hour, run_iso, created, credits_now())
                 sizes[d] = write(os.path.join(main, "world", "r%d" % d, "f%03d.sfwx.gz" % hour), data)
         return t, set(fields), sizes
 
@@ -154,13 +160,14 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
     if not any(got.values()):
         raise RuntimeError("No %s data found for run %s" % (spec.model, run_iso))
     g = state["grid"]
+    credits = credits_now()
     # Drop times at the end that have nothing (a run still being published).
     last = max(t for t in range(len(hours))
                if any((cubes[layer][t] != MISSING).any() for layer in cubes))
     hours = hours[:last + 1]
     for layer in cubes:
         cubes[layer] = cubes[layer][:last + 1]
-        if got[layer] < len(hours) - (1 if layer == "gust" else 0):
+        if got[layer] < len(hours) - (1 if layer in ("gust", "rain") else 0):
             log("  %s: %d of %d forecast times missing" % (layer, len(hours) - got[layer], len(hours)))
     log("%s: downloaded and decoded %d forecast times in %.0f s on %r" % (
         spec.model, len(hours), time.time() - t0, g))
@@ -170,6 +177,8 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
                     "dlon": g.step * stride}
         out = []
         for layer, (units, scale) in spec.layers.items():
+            if not got[layer]:
+                continue  # none at all this run (GFS without its backup currents)
             c = g.cut(cubes[layer], south, west, size, stride)[keep]
             out.append((layer, units, scale, dict(out_grid, rows=c.shape[1], cols=c.shape[2]), c))
         return out
@@ -185,7 +194,8 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
         sizes = {}
         for max_h in BAND_VERSIONS:
             keep = [i for i in common if hours[i] <= max_h]
-            data = _gz(header(spec, "band", a, [hours[i] for i in keep], run_iso, created),
+            data = _gz(header(spec, "band", a, [hours[i] for i in keep], run_iso, created,
+                              credits=credits),
                        layers_for(south, west, BAND_DEGREES, spec.band_stride, keep))
             sizes[max_h] = write(os.path.join(main, "band", "%s.h%d.sfwx.gz" % (name, max_h)), data)
         return name, sizes
@@ -204,7 +214,8 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
         a = area("coast-" + name, "%s %g degree" % (spec.model, g.step), south, west, 1)
         sizes = {}
         for v, keep in coast_versions.items():
-            data = _gz(header(spec, "coast", a, [hours[i] for i in keep], run_iso, created),
+            data = _gz(header(spec, "coast", a, [hours[i] for i in keep], run_iso, created,
+                              credits=credits),
                        layers_for(south, west, 1, 1, keep))
             sizes[v] = write(os.path.join(coast, "coast", "%s%s.sfwx.gz" % (
                 name, "." + v if v else "")), data)
@@ -249,7 +260,7 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
         "coastVersions": {v: [hours[i] for i in keep] for v, keep in coast_versions.items() if v},
         "area": {"south": g.south, "north": round(g.north, 6),
                  "west": g.west, "east": round(g.east, 6)},
-        "credits": spec.credits,
+        "credits": credits,
         "averageBytes": sizes,
         "providers": spec.providers,
         "bandTiles": sorted(n for n, _ in band_done),
