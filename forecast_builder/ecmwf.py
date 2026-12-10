@@ -18,6 +18,8 @@ import time
 import urllib.error
 import urllib.request
 
+from . import grid
+
 BASE = os.environ.get("ECMWF_OPEN_DATA_URL", "https://storage.googleapis.com/ecmwf-open-data")
 RESOLUTION = "0p1"
 USER_AGENT = "forecast-builder/0.1"
@@ -50,18 +52,22 @@ def url(run, stream, hour, suffix="grib2"):
 
 
 def fetch(address, byte_range=None, tries=4):
-    """The bytes at [address] (or None if it isn't there)."""
+    """The bytes at [address] (or None if it isn't there). [byte_range] is
+    (first, last) with last None for "to the end". Used for every model."""
     err = None
     for attempt in range(tries):
         try:
             req = urllib.request.Request(address, headers={"User-Agent": USER_AGENT})
             if byte_range:
-                req.add_header("Range", "bytes=%d-%d" % byte_range)
+                a, b = byte_range
+                req.add_header("Range", "bytes=%d-%s" % (a, "" if b is None else b))
             with urllib.request.urlopen(req, timeout=120) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return None
+            if e.code == 416:  # asked for bytes past the end of the file
+                return b""
             err = e
         except Exception as e:  # network blip: wait and try again
             err = e
@@ -107,3 +113,48 @@ def latest_run(last_hour, now=None, has=None):
             return run
         run -= dt.timedelta(hours=RUN_EVERY_HOURS)
     raise RuntimeError("No complete ECMWF 0.1 degree run in the last two days")
+
+
+class Source:
+    """Reads one hour's fields from ECMWF's 0.1 degree files. Tests swap
+    in a fake with the same methods."""
+
+    def __init__(self, run):
+        self.run = run
+        self.grid = grid.GLOBAL
+        self._index = {}
+
+    def _entries(self, stream, hour):
+        key = (stream, hour)
+        if key not in self._index:
+            self._index[key] = index(self.run, stream, hour)
+        return self._index[key]
+
+    def field(self, stream, names, hour):
+        entries = self._entries(stream, hour)
+        if not entries:
+            return None
+        name = pick(names, entries)
+        if name is None:
+            return None
+        raw = fetch(url(self.run, stream, hour), entries[name])
+        return None if raw is None else grid.decode_global(raw)
+
+    def fields(self, hour):
+        """{layer: float32 array on self.grid} for one forecast hour."""
+        out = {}
+        for layer, (stream, names, _, _) in LAYERS.items():
+            if layer == "gust" and hour == 0:
+                continue  # "strongest since the last step" means nothing at the start
+            vals = self.field(stream, names, hour)
+            if vals is not None:
+                out[layer] = vals
+        return out
+
+    def sea(self):
+        stream, name = LAND_MASK
+        for hour in (0, 3, 6):
+            f = self.field(stream, (name,), hour)
+            if f is not None:
+                return f < 0.5
+        raise RuntimeError("No land-sea mask in this run")
