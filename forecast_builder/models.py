@@ -24,9 +24,10 @@ to their area, so every model's squares have the same names.
 import os
 
 from . import ecmwf, grid
+from .rain import previous_hour, rain_rate  # noqa: F401  (used by the model sources)
 
 GFS_CREDITS = [
-    "Wind and wave forecasts: NOAA National Weather Service, GFS and "
+    "Wind, rain and wave forecasts: NOAA National Weather Service, GFS and "
     "GFS-Wave models (via NOAA Open Data Dissemination on AWS). NOAA does "
     "not endorse this product.",
 ]
@@ -43,6 +44,7 @@ AROME_CREDITS = [
 
 WAVES = {"wave_height": ("m", 0.1), "wave_period": ("s", 0.5), "wave_from": ("deg", 5.0)}
 WIND = {"wind_u": ("m/s", 0.1), "wind_v": ("m/s", 0.1), "gust": ("m/s", 0.2)}
+RAIN = {"rain": ("mm/h", 0.1)}
 
 
 def forecast_hours(max_hours=168):
@@ -102,13 +104,14 @@ ECMWF = Spec(
 
 GFS = Spec(
     "gfs", "GFS", "gfs",
-    dict(WIND, **WAVES), GFS_CREDITS,
+    dict(WIND, **RAIN, **WAVES), GFS_CREDITS,
     {
         "world": "GFS averaged to %d degree(s), every 6 hours. For an overview "
                  "only: coasts, headlands and small features are not in it.",
         "band": "GFS at 0.5 degrees (about 55 km), every 3 hours for 2 days, then "
                 "every 6 hours. A second opinion beside ECMWF, and the backup "
-                "when ECMWF is late. Gusts are the gust at that moment.",
+                "when ECMWF is late. Gusts are the gust at that moment; rain "
+                "is the average since the previous time.",
     },
     168, world=True, band_stride=2,
 )

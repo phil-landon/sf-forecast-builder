@@ -1,13 +1,13 @@
 # Forecast builder
 
-Cuts free open-data wind, wave and ocean current forecasts from four
+Cuts free open-data wind, rain, wave and ocean current forecasts from four
 weather models into
 small static files that a map app can download and use offline. Every
 model is cut the same way, into up to three kinds of file:
 
 | Files | What | Times |
 | --- | --- | --- |
-| **World** (`main/world/r1/f006.sfwx.gz`, `r2/`) | whole world, one file per time, 1 and 2 degrees (means of the model's squares); wind, waves and (ECMWF) currents only | every 6 h |
+| **World** (`main/world/r1/f006.sfwx.gz`, `r2/`) | whole world, one file per time, 1 and 2 degrees (means of the model's squares); wind, rain, waves and (ECMWF) currents only | every 6 h |
 | **Band tiles** (`main/band/n50w005.h168.sfwx.gz`, `.h48`) | 5 x 5 degree tiles with sea, 0.5 degrees, for the area round a route | every 3 h to 48 h, then every 6 h |
 | **Coast squares** (`coast/coast/n50w002.sfwx.gz`) | 1 x 1 degree squares with sea and land within one square, at the model's full grid | as the band tiles |
 
@@ -16,8 +16,8 @@ on real runs (9 and 10 December 2026):
 
 | Model | World | Band tiles | Coast squares | Ahead | Run time |
 | --- | --- | --- | --- | --- | --- |
-| ECMWF IFS (`--model ecmwf`) | 97 / 31 KB a time | 2,186 tiles, 17 KB (`h168`), 8 KB (`h48`) | 10,814 at 0.1 degrees (about 9 km), 13 KB | 7 days | about 2 min |
-| NOAA GFS (`gfs`) | 94 / 31 KB a time | 2,161 tiles, 16 KB / 8 KB | none | 7 days | under 1 min |
+| ECMWF IFS (`--model ecmwf`) | 146 / 45 KB a time (with currents and rain) | 2,186 tiles, 17 KB (`h168`), 8 KB (`h48`) | 10,814 at 0.1 degrees (about 9 km), 13 KB | 7 days | about 2 min |
+| NOAA GFS (`gfs`) | 108 / 34 KB a time (with rain) | 2,161 tiles, 16 KB / 8 KB | none | 7 days | under 1 min |
 | DWD ICON-EU (`icon`) | none | none | 1,228 at 0.0625 degrees (about 7 km), 16 KB; wind and gusts only | 5 days | under 1 min |
 | Meteo-France AROME (`arome`) | none | none | 243 squares in 37.5 to 55.4 N, 12 W to 16 E at 0.025 degrees (about 2.5 km), 56 KB; wind and gusts only; plus an hourly version `<square>.s1.sfwx.gz`, 158 KB | 2 days | about 2.5 min |
 
@@ -59,6 +59,9 @@ Where each model comes from:
 - GFS: NOAA's copy on Amazon S3, 0.25 degree atmosphere and GFS-Wave
   files with a text `.idx` per step. GFS gusts are the gust at that
   moment; ECMWF's and ICON-EU's are the strongest since the previous time.
+- Rain (ECMWF and GFS): the average in mm an hour since the previous
+  time, from each model's running total since the start of the run
+  (`forecast_builder/rain.py`). ICON-EU and AROME files have no rain.
 - ICON-EU: DWD's open data server (or the Source Cooperative archive),
   moved from the model's triangles to a regular grid (shared with
   `packs/build_forecast_pack.py`).

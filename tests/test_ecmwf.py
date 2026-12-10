@@ -1,9 +1,10 @@
 import datetime as dt
 import json
 
+import numpy as np
 import pytest
 
-from forecast_builder import ecmwf
+from forecast_builder import ecmwf, grid
 
 RUN = dt.datetime(2026, 12, 9, 12, tzinfo=dt.timezone.utc)
 
@@ -39,3 +40,30 @@ def test_latest_run_gives_up_after_two_days():
     now = dt.datetime(2026, 12, 10, 3, tzinfo=dt.timezone.utc)
     with pytest.raises(RuntimeError):
         ecmwf.latest_run(168, now, lambda r, s, h: False)
+
+
+class RainEcmwf(ecmwf.Source):
+    """ECMWF source whose "tp" is made up: 1 mm an hour since the start,
+    in metres as ECMWF gives it."""
+
+    def __init__(self):
+        super().__init__(RUN)
+        self.grid = grid.Grid(0, 0, 1, 2, 2)
+        self.fetched = []
+
+    def field(self, stream, names, hour):
+        if names != ("tp",):
+            return None
+        self.fetched.append(hour)
+        return np.full((2, 2), hour / 1000.0, np.float32)
+
+
+def test_rain_is_mm_an_hour_since_the_previous_time():
+    s = RainEcmwf()
+    assert "rain" not in s.fields(0)
+    assert float(s.fields(6)["rain"][0, 0]) == pytest.approx(1.0)
+    assert float(s.fields(54)["rain"][0, 0]) == pytest.approx(1.0)
+    s.fields(3)
+    # each total is downloaded once, though two times need it
+    assert sorted(s.fetched) == [3, 6, 48, 54]
+    assert ecmwf.LAYERS["rain"][2] == "mm/h"
