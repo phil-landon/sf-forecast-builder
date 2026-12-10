@@ -188,6 +188,22 @@ class Source:
                 fields["gust"] = np.hypot(gu, gv)
         return per_hour
 
+    def prefetch(self, hours):
+        """Read every group of hours that [hours] needs at once (grouped
+        files are read message by message, so one at a time is slow)."""
+        if self.layout() != "grouped":
+            return
+        from concurrent.futures import ThreadPoolExecutor
+        groups = sorted({group_of(h) for h in hours} - {None})
+
+        def load(g):
+            with self._group_locks[g]:
+                if g not in self._groups:
+                    self._groups[g] = self._load(group_url(self.run, *g, base=self._base))
+
+        with ThreadPoolExecutor(max_workers=max(1, len(groups))) as pool:
+            list(pool.map(load, groups))
+
     def fields(self, hour):
         layout = self.layout()
         if layout == "hourly":

@@ -139,6 +139,8 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
                 sizes[d] = write(os.path.join(main, "world", "r%d" % d, "f%03d.sfwx.gz" % hour), data)
         return t, set(fields), sizes
 
+    if hasattr(source, "prefetch"):
+        source.prefetch(hours)
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for t, layers, sizes in pool.map(one, range(len(hours))):
             for layer in layers:
