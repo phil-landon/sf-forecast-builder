@@ -68,8 +68,8 @@ jobs:
       MODELS: ${{ inputs.models }}
       REBUILD: ${{ inputs.rebuild && '1' || '' }}
       # Ocean currents with the tide in the ECMWF and GFS files
-      # (forecast_builder/copernicus.py); without them ECMWF keeps its own
-      # tide-free currents and GFS has none.
+      # (forecast_builder/copernicus.py); without them the files have no
+      # currents.
       COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
       COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
     steps:

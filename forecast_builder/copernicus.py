@@ -1,14 +1,14 @@
 """Ocean surface currents from Copernicus Marine, tide included.
 
-ECMWF's own currents (sve/svn) and GFS (none at all) leave out the tide,
-which is most of the current on continental shelves and along coasts.
-So the ECMWF and GFS files take their currents from the Copernicus Marine
+ECMWF's own currents (sve/svn) leave out the tide, which is most of the
+current on continental shelves and along coasts, and GFS has none. So
+the ECMWF and GFS files take their currents only from the Copernicus Marine
 global ocean forecast GLOBAL_ANALYSISFORECAST_PHY_001_024: its "surface
 merged currents" (SMOC), the sum of the ocean circulation, the tide
 (FES2014) and the waves' Stokes drift (utotal, vtotal), on Mercator
 Ocean's 1/12 degree (about 9 km) grid, every hour (instantaneous), about
-10 days ahead, updated daily. Where they can't be had, ECMWF's files keep
-ECMWF's own (tide-free) currents and GFS's have none.
+10 days ahead, updated daily. Where they can't be had, the files have no
+currents (better none than tide-free ones that look like slack water).
 
 Copernicus Marine data is free, including for commercial use, with
 credit. It needs a (free) account: set COPERNICUSMARINE_SERVICE_USERNAME

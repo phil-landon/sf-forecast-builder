@@ -67,9 +67,9 @@ Where each model comes from:
   circulation plus tide plus wave drift, 1/12 degree, hourly, 10 days),
   read with the `copernicusmarine` toolbox (`forecast_builder/copernicus.py`):
   the nearest point on ECMWF's 0.1 degree grid, a 3 x 3 average on GFS's
-  0.25 degree grid. Without the credentials, or if Copernicus fails,
-  ECMWF keeps its own currents (`sve`/`svn`, which leave out the tide)
-  and GFS has none. Files with them carry the Copernicus credit as well.
+  0.25 degree grid. Without the credentials, or if Copernicus fails, the
+  files have no currents: ECMWF's own (`sve`/`svn`) are not used, as
+  they leave out the tide. Files with them carry the Copernicus credit.
 - Rain (ECMWF and GFS): the average in mm an hour since the previous
   time, from each model's running total since the start of the run
   (`forecast_builder/rain.py`). ICON-EU and AROME files have no rain.
