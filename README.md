@@ -59,15 +59,17 @@ Where each model comes from:
 - GFS: NOAA's copy on Amazon S3, 0.25 degree atmosphere and GFS-Wave
   files with a text `.idx` per step. GFS gusts are the gust at that
   moment; ECMWF's and ICON-EU's are the strongest since the previous time.
-- Backup ocean currents in the GFS files: GFS has no ocean model, so with
-  Copernicus Marine credentials (secrets `COPERNICUSMARINE_SERVICE_USERNAME`
-  and `COPERNICUSMARINE_SERVICE_PASSWORD`, a free account) the GFS files
-  also get surface currents from the Copernicus Marine global ocean
-  forecast (GLOBAL_ANALYSISFORECAST_PHY_001_024, 1/12 degree, hourly,
-  10 days), read with the `copernicusmarine` toolbox and averaged onto
-  GFS's 0.25 degree grid (`forecast_builder/copernicus.py`). Without the
-  credentials, or if Copernicus fails, GFS is built without currents.
-  Files with them carry the Copernicus credit as well.
+- Ocean currents in the ECMWF and GFS files: with Copernicus Marine
+  credentials (secrets `COPERNICUSMARINE_SERVICE_USERNAME` and
+  `COPERNICUSMARINE_SERVICE_PASSWORD`, a free account) both take their
+  surface currents from the Copernicus Marine global ocean forecast
+  (GLOBAL_ANALYSISFORECAST_PHY_001_024, "surface merged currents": ocean
+  circulation plus tide plus wave drift, 1/12 degree, hourly, 10 days),
+  read with the `copernicusmarine` toolbox (`forecast_builder/copernicus.py`):
+  the nearest point on ECMWF's 0.1 degree grid, a 3 x 3 average on GFS's
+  0.25 degree grid. Without the credentials, or if Copernicus fails,
+  ECMWF keeps its own currents (`sve`/`svn`, which leave out the tide)
+  and GFS has none. Files with them carry the Copernicus credit as well.
 - Rain (ECMWF and GFS): the average in mm an hour since the previous
   time, from each model's running total since the start of the run
   (`forecast_builder/rain.py`). ICON-EU and AROME files have no rain.
@@ -134,7 +136,7 @@ Settings (Settings > Secrets and variables > Actions):
 
 - Secrets: `CLOUDFLARE_API_TOKEN` (Account > Cloudflare Pages > Edit) and
   `CLOUDFLARE_ACCOUNT_ID`; optionally `COPERNICUSMARINE_SERVICE_USERNAME`
-  and `COPERNICUSMARINE_SERVICE_PASSWORD` for GFS's backup currents.
+  and `COPERNICUSMARINE_SERVICE_PASSWORD` for ocean currents with the tide.
 - Variables: `SITE_PREFIX` (for example `sf`), and optionally `PACK_AREAS`
   (default `solent`).
 
