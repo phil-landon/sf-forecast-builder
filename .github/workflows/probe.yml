@@ -11,4 +11,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install numpy
-      - run: python probe/currents_probe.py
+      - run: python -m probe.currents_probe
