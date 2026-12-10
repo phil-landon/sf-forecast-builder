@@ -41,7 +41,11 @@ BAND_VERSIONS = (48, 168)
 WAVE_FILL_CELLS = 1
 # World files are for looking around, so they keep only what the map
 # draws, in coarser steps: layer -> scale.
-WORLD_LAYERS = {"wind_u": 0.5, "wind_v": 0.5, "wave_height": 0.2, "wave_from": 10.0}
+WORLD_LAYERS = {"wind_u": 0.5, "wind_v": 0.5, "wave_height": 0.2, "wave_from": 10.0,
+                "current_u": 0.1, "current_v": 0.1}
+# Sea-only layers: points that straddle the coast take the open sea next
+# to them, so the shore doesn't read calm.
+SEA_LAYERS = ("wave_height", "wave_period", "current_u", "current_v")
 # The ECMWF providers, as before (the app reads them).
 PROVIDERS = models.ECMWF.providers
 
@@ -128,7 +132,7 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
         for layer, vals in fields.items():
             if vals.shape != (g.rows, g.cols):
                 raise RuntimeError("%s at hour %d is not on the run's grid" % (layer, hour))
-            if layer in ("wave_height", "wave_period"):
+            if layer in SEA_LAYERS:
                 vals = grid.fill_from_neighbours(vals, WAVE_FILL_CELLS)
                 fields[layer] = vals
             cubes[layer][t] = grid.quantise(vals, spec.layers[layer][1])

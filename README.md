@@ -1,12 +1,13 @@
 # Forecast builder
 
-Cuts free open-data wind and wave forecasts from four weather models into
+Cuts free open-data wind, wave and ocean current forecasts from four
+weather models into
 small static files that a map app can download and use offline. Every
 model is cut the same way, into up to three kinds of file:
 
 | Files | What | Times |
 | --- | --- | --- |
-| **World** (`main/world/r1/f006.sfwx.gz`, `r2/`) | whole world, one file per time, 1 and 2 degrees (means of the model's squares); wind and waves only | every 6 h |
+| **World** (`main/world/r1/f006.sfwx.gz`, `r2/`) | whole world, one file per time, 1 and 2 degrees (means of the model's squares); wind, waves and (ECMWF) currents only | every 6 h |
 | **Band tiles** (`main/band/n50w005.h168.sfwx.gz`, `.h48`) | 5 x 5 degree tiles with sea, 0.5 degrees, for the area round a route | every 3 h to 48 h, then every 6 h |
 | **Coast squares** (`coast/coast/n50w002.sfwx.gz`) | 1 x 1 degree squares with sea and land within one square, at the model's full grid | as the band tiles |
 
