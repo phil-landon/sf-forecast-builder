@@ -93,25 +93,14 @@ Where each model comes from:
 - AROME: Meteo-France's open data on files.data.gouv.fr, the 0.025 degree
   "SP1" package, read message by message (the files have no index).
 
-## Regional packs and 0.25 degree world tiles
+## Older code in packs/
 
-`packs/` holds two older builders that the same repository runs:
+The regional packs and 0.25 degree world tiles are no longer built; the
+map files replace them. `packs/` still holds `latest_run.py` (the newest
+run of each model), the site headers, and `build_forecast_pack.py`,
+whose ICON-EU reader and regridder `forecast_builder/icon.py` uses.
 
-- `packs/build_forecast_pack.py`: one small forecast pack per model for a
-  named area (GFS and GFS-Wave, Meteo-France AROME, ECMWF 0.25 degree,
-  DWD ICON-EU), plus trimmed versions for slow connections.
-- `packs/build_world_tiles.py`: 5 degree world tiles at 0.25 degrees for
-  GFS and ECMWF, and European tiles for ICON-EU.
-
-They write the same SFWX format and are published with the rest (see
-below). Run one by hand like this:
-
-```
-python packs/build_forecast_pack.py out/solent/gfs.sfwx --area solent --model gfs --hours 12
-python packs/build_world_tiles.py out/world-ecmwf --model ecmwf --hours 12 --only n50w005
-```
-
-Credits for each model are in the builders and in every file they write:
+Credits for each model are in the builder and in every file it writes:
 NOAA (GFS; NOAA does not endorse any product), Meteo-France (AROME,
 Licence Ouverte 2.0), ECMWF (CC BY 4.0) and DWD (ICON-EU, CC BY 4.0).
 
@@ -132,20 +121,17 @@ setting, `SITE_PREFIX`:
 
 | Site | Holds |
 | --- | --- |
-| `<prefix>-gfs-maps` | `packs/<area>/gfs.sfwx` (and trimmed versions), `tiles/gfs.json` and `tiles/gfs/`, and `maps/` (index, world files, band tiles): about 13,000 files |
-| `<prefix>-ecmwf-maps` | `packs/<area>/ecmwf.sfwx`, `tiles/ecmwf.json` and `tiles/ecmwf/`, and `maps/` (the 0.1 degree index, world files and band tiles): about 13,000 files |
+| `<prefix>-gfs-maps` | `maps/` (index, world files, band tiles): about 4,400 files |
+| `<prefix>-ecmwf-maps` | `maps/` (the 0.1 degree index, world files and band tiles): about 4,400 files |
 | `<prefix>-ecmwf-coast` | `coast/` (the 0.1 degree coast squares): about 10,800 files |
-| `<prefix>-icon-maps` | `packs/<area>/icon-eu.sfwx`, `tiles/icon-eu.json` and `tiles/icon-eu/`, `maps/` (index, `coast.json`) and `coast/`: about 1,700 files |
-| `<prefix>-arome-maps` | `packs/<area>/arome.sfwx`, `maps/` (index, `coast.json`) and `coast/` (two files a square) |
+| `<prefix>-icon-maps` | `maps/` (index, `coast.json`) and `coast/`: about 1,230 files |
+| `<prefix>-arome-maps` | `maps/` (index, `coast.json`) and `coast/` (two files a square) |
 | `<prefix>-cmems-glo-maps` | `maps/` (index, world files, band tiles, `coast.json`) and `coast/`: about 15,000 files |
 | `<prefix>-cmems-nws-maps`, `-cmems-ibi-maps`, `-cmems-med-maps` | `maps/` (index, `coast.json`) and `coast/` |
 
 Every site also has `run.json`, the model run it holds. A model whose
 newest run is already online is skipped; a model that fails is not
-published, so its site keeps the last good run. The exception is the
-map files of GFS, ICON-EU and AROME, which are newer: if only they fail,
-the packs and tiles are still published, without them (with a warning in
-the run's log). `scripts/build_model.sh`
+published, so its site keeps the last good run. `scripts/build_model.sh`
 does one model, and `scripts/build_currents.sh` one Copernicus forecast;
 run them by hand with `--quick` for a fast check.
 
@@ -155,8 +141,7 @@ Settings (Settings > Secrets and variables > Actions):
   `CLOUDFLARE_ACCOUNT_ID`; `COPERNICUSMARINE_SERVICE_USERNAME` and
   `COPERNICUSMARINE_SERVICE_PASSWORD` for the Copernicus currents (the
   cmems-* sites are skipped without them).
-- Variables: `SITE_PREFIX` (for example `sf`), and optionally `PACK_AREAS`
-  (default `solent`).
+- Variable: `SITE_PREFIX` (for example `sf`).
 
 Sites are created on their first publish. Without the settings everything
 is built and nothing is published. Scheduled builds only run while the
