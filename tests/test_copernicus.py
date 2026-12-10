@@ -202,7 +202,7 @@ def test_ecmwf_source_takes_copernicus_currents_over_its_own(monkeypatch):
     assert s.extra_credits() == copernicus.CREDITS
 
 
-def test_ecmwf_keeps_its_own_currents_when_copernicus_fails(monkeypatch):
+def test_ecmwf_has_no_currents_when_copernicus_fails(monkeypatch):
     from forecast_builder import ecmwf
 
     def opener(t):
@@ -211,15 +211,23 @@ def test_ecmwf_keeps_its_own_currents_when_copernicus_fails(monkeypatch):
     g = grid.Grid.world(1.0)
     s = ecmwf.Source(RUN, currents=copernicus.Currents(
         g, opener=opener, log=lambda *_: None, retry_after=0))
-    own = np.full((g.rows, g.cols), 0.05, np.float32)
-    monkeypatch.setattr(s, "field", lambda stream, names, hour: own)
+    asked = []
+
+    def field(stream, names, hour):
+        asked.append(names)
+        return np.full((g.rows, g.cols), 0.05, np.float32)
+
+    monkeypatch.setattr(s, "field", field)
     monkeypatch.setattr(s, "rain", lambda hour: None)
     out = s.fields(6)
-    assert float(out["current_u"][130, 180]) == pytest.approx(0.05)
+    assert "current_u" not in out and "current_v" not in out
+    assert ("sve",) not in asked  # ECMWF's own (tide-free) are never read
     assert s.extra_credits() == []
+    # The ECMWF files still have room for currents.
+    assert "current_u" in models.ECMWF.layers
 
 
-def test_ecmwf_without_credentials_uses_its_own_currents(monkeypatch):
+def test_ecmwf_without_credentials_has_no_current_source(monkeypatch):
     from forecast_builder import ecmwf
 
     monkeypatch.delenv(copernicus.USER_VAR, raising=False)

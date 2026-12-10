@@ -37,12 +37,9 @@ LAYERS = {
     "wave_height": ("wave", ("swh",), "m", 0.1),
     "wave_period": ("wave", ("pp1d",), "s", 0.5),  # peak period
     "wave_from": ("wave", ("mwd",), "deg", 5.0),  # mean direction, from
-    # Ocean surface currents from the ocean model coupled to IFS (the way
-    # the water flows, east and north parts). Ocean circulation, not
-    # tidal streams: used only when Copernicus Marine's currents, which
-    # include the tide, can't be had (copernicus.py).
-    "current_u": ("oper", ("sve",), "m/s", 0.05),
-    "current_v": ("oper", ("svn",), "m/s", 0.05),
+    # No ocean currents: ECMWF's own (sve/svn) leave out the tide, which
+    # is most of the current near coasts, so they mislead more than they
+    # help. The files' currents come from Copernicus Marine (copernicus.py).
     # Average rain (all precipitation) since the previous time, worked out
     # from "tp", the total since the start of the run (metres of water).
     "rain": ("oper", ("tp",), "mm/h", 0.1),
@@ -52,7 +49,7 @@ DERIVED = ("rain",)
 LAND_MASK = ("oper", "lsm")
 
 CREDITS = [
-    "Wind, rain, wave and ocean current forecasts: ECMWF open data, IFS model. Copyright European "
+    "Wind, rain and wave forecasts: ECMWF open data, IFS model. Copyright European "
     "Centre for Medium-Range Weather Forecasts (ECMWF), licensed under CC BY "
     "4.0. The data has been cut to small areas and rounded. ECMWF accepts no "
     "liability for errors or omissions in the data.",
@@ -130,9 +127,9 @@ def latest_run(last_hour, now=None, has=None):
 
 
 class Source:
-    """Reads one hour's fields from ECMWF's 0.1 degree files, with the
-    ocean currents from Copernicus Marine (tide included) when its
-    credentials are set ([currents] for tests: a copernicus.Currents, or
+    """Reads one hour's fields from ECMWF's 0.1 degree files, with ocean
+    currents from Copernicus Marine (tide included) when its credentials
+    are set (none otherwise) ([currents] for tests: a copernicus.Currents, or
     None). Tests swap in a fake with the same methods."""
 
     def __init__(self, run, currents="auto"):
@@ -206,7 +203,7 @@ class Source:
             out["rain"] = rain
         if self.currents is not None and out:
             c = self.currents.at(self.run.replace(tzinfo=None) + dt.timedelta(hours=hour))
-            if c is not None:  # else ECMWF's own, without the tide
+            if c is not None:
                 out["current_u"], out["current_v"] = c
         return out
 

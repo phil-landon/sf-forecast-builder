@@ -88,7 +88,8 @@ class Spec:
 
 ECMWF = Spec(
     "ecmwf", "ECMWF", "ecmwf-0p1",
-    {layer: (units, scale) for layer, (_, _, units, scale) in ecmwf.LAYERS.items()},
+    dict({layer: (units, scale) for layer, (_, _, units, scale) in ecmwf.LAYERS.items()},
+         **CURRENTS),
     ecmwf.CREDITS,
     {
         "world": "ECMWF IFS averaged to %d degree(s), every 6 hours. For an "
