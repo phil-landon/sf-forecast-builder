@@ -7,10 +7,13 @@ gzipped. Which a model gets, and on what grid, is in models.py:
    degrees, one file per forecast time, every 6 hours. Each point is the
    mean of the model's squares round it. (ECMWF, GFS)
 2. Band tiles, for the area round a route: 5 x 5 degree tiles of sea at
-   0.5 degrees, 3-hourly to 48 hours then 6-hourly to 168. Two versions:
-   up to 48 hours, and the whole week. (ECMWF, GFS)
+   0.5 degrees, 3-hourly to 48 hours then 6-hourly to the model's end
+   (15 days for ECMWF and GFS). One version per length in BAND_VERSIONS
+   (2, 5, 7, 10 and 15 days) that the model reaches, so a phone downloads
+   only as far ahead as it wants. (ECMWF, GFS, Copernicus global currents)
 3. Coast squares, for detail near land: 1 x 1 degree squares at the
-   model's full grid, with the same times. (ECMWF 0.1 degrees, ICON-EU
+   model's full grid, with the same times up to the model's coast limit
+   (ECMWF 7 days). (ECMWF 0.1 degrees, ICON-EU
    0.0625, AROME 0.025 plus an hourly version)
 
 Output: OUT/main (index files, world files, band tiles) and OUT/coast/coast
@@ -37,7 +40,9 @@ FORMAT = 1  # bump when the files change in a way readers must know about
 WORLD_DEGREES = (1, 2)
 WORLD_EVERY_HOURS = 6
 BAND_DEGREES = 5
-BAND_VERSIONS = (48, 168)
+# Band tile versions, by last hour: 2, 5, 7, 10 and 15 days. A model
+# gets those up to its own end (Copernicus currents: 48, 120 and 168).
+BAND_VERSIONS = (48, 120, 168, 240, 360)
 WAVE_FILL_CELLS = 1
 # World files are for looking around, so they keep only what the map
 # draws, in coarser steps: layer -> scale.
@@ -48,6 +53,11 @@ WORLD_LAYERS = {"wind_u": 0.5, "wind_v": 0.5, "wave_height": 0.2, "wave_from": 1
 SEA_LAYERS = ("wave_height", "wave_period", "current_u", "current_v")
 # The ECMWF providers, as before (the app reads them).
 PROVIDERS = models.ECMWF.providers
+
+
+def band_versions_for(spec):
+    """The band tile versions [spec]'s model gets: those up to its end."""
+    return tuple(v for v in BAND_VERSIONS if v <= spec.max_hours)
 
 
 def world_hours(hours):
@@ -182,13 +192,14 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
     every = list(range(len(hours)))
     common = [i for i, h in enumerate(hours) if h in set(spec.common(hours))]
     band_step = g.step * (spec.band_stride or 1)
+    band_versions = band_versions_for(spec)
 
     def band(t):
         name, south, west = t
         a = area("band-" + name, "%s %g degree" % (spec.model, round(band_step, 4)),
                  south, west, BAND_DEGREES)
         sizes = {}
-        for max_h in BAND_VERSIONS:
+        for max_h in band_versions:
             keep = [i for i in common if hours[i] <= max_h]
             data = _gz(header(spec, "band", a, [hours[i] for i in keep], run_iso, created,
                               credits=credits),
@@ -197,9 +208,11 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
         return name, sizes
 
     # Coast versions: "" (the common times) and, for hourly models, "s1".
-    coast_versions = {"": common}
-    if spec.hourly and len(common) < len(every):
-        coast_versions["s1"] = every
+    coast_common = [i for i in common if hours[i] <= spec.coast_max_hours]
+    coast_every = [i for i in every if hours[i] <= spec.coast_max_hours]
+    coast_versions = {"": coast_common}
+    if spec.hourly and len(coast_common) < len(coast_every):
+        coast_versions["s1"] = coast_every
 
     def square(t):
         name, south, west = t
@@ -240,7 +253,7 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
     if world:
         sizes.update({"world.r%d" % d: avg(world_sizes[d]) for d in WORLD_DEGREES})
     if spec.band_stride:
-        sizes.update({"band.h%d" % v: avg([s[v] for _, s in band_done]) for v in BAND_VERSIONS})
+        sizes.update({"band.h%d" % v: avg([s[v] for _, s in band_done]) for v in band_versions})
     if spec.coast:
         for v in coast_versions:
             sizes["coast" + ("." + v if v else "")] = avg([s[v] for _, s in coast_done])
@@ -251,8 +264,9 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
         "worldDegrees": list(WORLD_DEGREES) if world else [],
         "bandDegrees": BAND_DEGREES if spec.band_stride else None,
         "bandStep": round(band_step, 6) if spec.band_stride else None,
-        "bandVersions": list(BAND_VERSIONS) if spec.band_stride else [],
+        "bandVersions": list(band_versions) if spec.band_stride else [],
         "coastStep": g.step if spec.coast else None,
+        "coastHours": [hours[i] for i in coast_common] if spec.coast else [],
         "coastVersions": {v: [hours[i] for i in keep] for v, keep in coast_versions.items() if v},
         "area": {"south": g.south, "north": round(g.north, 6),
                  "west": g.west, "east": round(g.east, 6)},

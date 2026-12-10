@@ -33,8 +33,19 @@ LAYERS = {
 LAND = ("atmos", "LAND:surface")
 # Rain since the start of the run (kg/m2, the same as mm). Each file also
 # has the rain since the last 6-hourly reset under the same name, so the
-# time range picks the right one.
+# time range picks the right one. A total that is a whole number of days
+# is written in days ("0-1 day acc fcst" at hour 24, "0-15 day" at 360).
 RAIN_TOTAL = ("atmos", "APCP:surface:0-%d hour acc fcst")
+RAIN_TOTAL_DAYS = "APCP:surface:0-%d day acc fcst"
+
+
+def rain_total_span(ranges, hour):
+    """Where the rain since the start of the run is in a file's index
+    (read_idx_ranges), or None."""
+    span = ranges.get(RAIN_TOTAL[1] % hour)
+    if span is None and hour % 24 == 0:
+        span = ranges.get(RAIN_TOTAL_DAYS % (hour // 24))
+    return span
 
 
 def url(run, kind, hour):
@@ -107,9 +118,9 @@ class Source:
         with self._lock:
             if hour in self._totals:
                 return self._totals[hour]
-        kind, var = RAIN_TOTAL
+        kind, _ = RAIN_TOTAL
         text = self._idx(kind, hour)
-        span = None if text is None else read_idx_ranges(text).get(var % hour)
+        span = None if text is None else rain_total_span(read_idx_ranges(text), hour)
         raw = fetch(url(self.run, kind, hour), span) if span else None
         total = grid.decode_global(raw, GRID) if raw else None
         with self._lock:

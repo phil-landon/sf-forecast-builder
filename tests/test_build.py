@@ -63,6 +63,9 @@ def test_forecast_hours():
     assert h[:3] == [0, 3, 6] and 45 in h and 51 not in h and 54 in h
     assert h[-1] == 168 and len(h) == 37
     assert build.world_hours(h) == list(range(0, 169, 6))
+    # ECMWF and GFS: 15 days, 69 times
+    h15 = build.forecast_hours(360)
+    assert h15[-1] == 360 and len(h15) == 69 and h15[:37] == h
 
 
 def test_index(built):
@@ -78,6 +81,9 @@ def test_index(built):
     assert old["format"] == build.FORMAT and old["provider"] == "ecmwf-0p1"
     assert old["providers"] == {"world": "ecmwf-map", "band": "ecmwf-band", "coast": "ecmwf-coast"}
     assert old["bandStep"] == 0.5 and old["coastStep"] == 0.1 and old["coastVersions"] == {}
+    assert old["bandVersions"] == [48, 120, 168, 240, 360]
+    assert old["coastHours"] == [0, 3, 6]
+    assert set(old["averageBytes"]) >= {"band.h48", "band.h120", "band.h360", "coast"}
     with open(out / "main" / "coast.json") as f:
         assert json.load(f)["squares"] == ["n39w001", "n45w010"]
     assert "ECMWF" in index["credits"][0]
@@ -98,6 +104,38 @@ def test_band_tile_values_and_versions(built):
     assert np.isnan(layers["rain"][0]).all() and layers["rain"][1, 0, 0] == pytest.approx(0.8)
     h48, _ = read(out / "main" / "band" / "n50w005.h48.sfwx.gz")
     assert h48["hours"] == [0, 3, 6]
+    for v in (120, 240, 360):
+        assert os.path.exists(out / "main" / "band" / ("n50w005.h%d.sfwx.gz" % v))
+
+
+@pytest.fixture(scope="module")
+def built_long(tmp_path_factory):
+    """A 15-day run, thinned to a few times either side of each version's end."""
+    out = tmp_path_factory.mktemp("long")
+    hours = [0, 48, 54, 120, 126, 168, 174, 240, 246, 360]
+    index = build.build(str(out), FakeSource(), RUN, hours,
+                        only_band={"n50w005"}, only_coast={"n39w001"}, world=False,
+                        workers=2, log=lambda *_: None)
+    return out, index
+
+
+def test_fifteen_day_band_versions_each_stop_at_their_end(built_long):
+    out, index = built_long
+    assert index["hours"][-1] == 360
+    for v in (48, 120, 168, 240, 360):
+        h, layers = read(out / "main" / "band" / ("n50w005.h%d.sfwx.gz" % v))
+        assert h["hours"][-1] == v and all(x <= v for x in h["hours"])
+        assert layers["wind_u"].shape[0] == len(h["hours"])
+    h, _ = read(out / "main" / "band" / "n50w005.h360.sfwx.gz")
+    assert h["hours"] == [0, 48, 54, 120, 126, 168, 174, 240, 246, 360]
+
+
+def test_ecmwf_coast_squares_stop_at_seven_days(built_long):
+    out, index = built_long
+    h, layers = read(out / "coast" / "coast" / "n39w001.sfwx.gz")
+    assert h["hours"] == [0, 48, 54, 120, 126, 168]
+    assert layers["wind_u"].shape[0] == 6
+    assert index["coastHours"] == h["hours"]
 
 
 def test_coast_square_full_detail_and_wave_fill(built):

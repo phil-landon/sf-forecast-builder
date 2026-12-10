@@ -8,22 +8,29 @@ model is cut the same way, into up to three kinds of file:
 | Files | What | Times |
 | --- | --- | --- |
 | **World** (`main/world/r1/f006.sfwx.gz`, `r2/`) | whole world, one file per time, 1 and 2 degrees (means of the model's squares); wind, rain, waves and currents only | every 6 h |
-| **Band tiles** (`main/band/n50w005.h168.sfwx.gz`, `.h48`) | 5 x 5 degree tiles with sea, 0.5 degrees, for the area round a route | every 3 h to 48 h, then every 6 h |
-| **Coast squares** (`coast/coast/n50w002.sfwx.gz`) | 1 x 1 degree squares with sea and land within one square, at the model's full grid | as the band tiles |
+| **Band tiles** (`main/band/n50w005.h168.sfwx.gz`; versions `.h48`, `.h120`, `.h168`, `.h240`, `.h360`, each up to that hour) | 5 x 5 degree tiles with sea, 0.5 degrees, for the area round a route | every 3 h to 48 h, then every 6 h |
+| **Coast squares** (`coast/coast/n50w002.sfwx.gz`) | 1 x 1 degree squares with sea and land within one square, at the model's full grid | as the band tiles, to 7 days at most |
 
 Which model gets what (`forecast_builder/models.py`), with sizes measured
 on real runs (9 and 10 December 2026):
 
 | Model | World | Band tiles | Coast squares | Ahead | Run time |
 | --- | --- | --- | --- | --- | --- |
-| ECMWF IFS (`--model ecmwf`) | about 130 / 40 KB a time (with rain) | 2,186 tiles, 17 KB (`h168`), 8 KB (`h48`) | 10,814 at 0.1 degrees (about 9 km), 13 KB | 7 days | about 2 min |
-| NOAA GFS (`gfs`) | 108 / 34 KB a time (with rain) | 2,161 tiles, 16 KB / 8 KB | none | 7 days | under 1 min |
+| ECMWF IFS (`--model ecmwf`) | about 130 / 40 KB a time (with rain) | 2,186 tiles, 17 KB (`h168`), 8 KB (`h48`) | 10,814 at 0.1 degrees (about 9 km), 13 KB, to 7 days | 15 days (00 and 12 UTC runs) | about 2 min for 7 days; longer for 15 |
+| NOAA GFS (`gfs`) | 108 / 34 KB a time (with rain) | 2,161 tiles, 16 KB / 8 KB | none | 15 days | under 1 min for 7 days; longer for 15 |
 | DWD ICON-EU (`icon`) | none | none | 1,228 at 0.0625 degrees (about 7 km), 16 KB; wind and gusts only | 5 days | under 1 min |
 | Copernicus Marine global currents (`cmems-glo`) | 1 and 2 degrees | 0.5 degrees | 1/12 degree (about 9 km); every hour, band tiles too | 7 days | about 6 min |
 | Copernicus Marine North-West Shelf (`cmems-nws`) | none | none | 0.02 degrees (from about 1.5 km), every hour | 7 days | about 3 min |
 | Copernicus Marine Iberia-Biscay-Ireland (`cmems-ibi`) | none | none | 0.025 degrees (from about 2.5 km), every hour | 7 days | about 3 min |
 | Copernicus Marine Mediterranean (`cmems-med`) | none | none | 0.04 degrees (from about 4 km), every hour | about 5 days | about 3 min |
 | Meteo-France AROME (`arome`) | none | none | 243 squares in 37.5 to 55.4 N, 12 W to 16 E at 0.025 degrees (about 2.5 km), 56 KB; wind and gusts only; plus an hourly version `<square>.s1.sfwx.gz`, 158 KB | 2 days | about 2.5 min |
+
+ECMWF and GFS go to 15 days (360 hours) in their world files and band
+tiles. Band tiles come in one version per length (2, 5, 7, 10 and 15
+days, up to the model's own end), so a phone downloads only as far ahead
+as it wants. ECMWF's coast squares stop at 7 days: a 9 km grid adds
+nothing that far ahead, and a second version of 10,814 squares would not
+fit a 20,000-file site.
 
 The coast squares of ICON-EU and AROME are the ECMWF list
 (`forecast_builder/coast_squares.txt`, from ECMWF's land-sea mask) cut to
@@ -44,7 +51,7 @@ The file format is described in [docs/FORMAT.md](docs/FORMAT.md).
 
 ```
 pip install -r requirements.txt
-python -m forecast_builder OUT_DIR                 # ECMWF, newest complete run, 7 days
+python -m forecast_builder OUT_DIR                 # ECMWF, newest complete run, 15 days
 python -m forecast_builder OUT_DIR --model gfs     # or icon, arome
 python -m forecast_builder OUT_DIR --run 2026-12-09T12 --hours 48
 python -m forecast_builder OUT_DIR --hours 6 --band n50w005 --coast n50w002   # quick try
