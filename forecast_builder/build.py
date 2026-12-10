@@ -107,9 +107,14 @@ def hour_fields(source, hour):
     return out
 
 
+# Each kind of file names its own provider, so a reader can tell them
+# apart (and rank their grids) from the file alone.
+PROVIDERS = {"world": "ecmwf-map", "band": "ecmwf-band", "coast": "ecmwf-coast"}
+
+
 def header(kind, area, hours, run_iso, created, degrees=None):
     return {
-        "provider": "ecmwf-0p1", "model": "ECMWF", "run": run_iso, "created": created,
+        "provider": PROVIDERS[kind], "model": "ECMWF", "run": run_iso, "created": created,
         "format": FORMAT, "kind": kind, "area": area, "hours": hours,
         "credits": ecmwf.CREDITS,
         "notes": [NOTES[kind] % degrees if kind == "world" else NOTES[kind]],
@@ -239,6 +244,7 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
             **{"band.h%d" % v: avg([s[v] for _, s in band_done]) for v in BAND_VERSIONS},
             "coast": avg([s for _, s in coast_done]),
         },
+        "providers": PROVIDERS,
         "bandTiles": sorted(n for n, _ in band_done),
         "coastFile": "coast.json",
     }

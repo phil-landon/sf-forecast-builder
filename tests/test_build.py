@@ -80,6 +80,7 @@ def test_band_tile_values_and_versions(built):
     out, _ = built
     h, layers = read(out / "main" / "band" / "n50w005.h168.sfwx.gz")
     assert h["hours"] == [0, 3, 6] and h["area"]["north"] == 55
+    assert h["provider"] == "ecmwf-band"
     u = layers["wind_u"]
     assert u.shape == (3, 11, 11)
     assert u[0, 0, 0] == pytest.approx(5.0)  # 50 N / 10
@@ -94,6 +95,7 @@ def test_coast_square_full_detail_and_wave_fill(built):
     out, _ = built
     h, layers = read(out / "coast" / "coast" / "n39w001.sfwx.gz")
     assert layers["wind_u"].shape == (3, 11, 11)
+    assert h["provider"] == "ecmwf-coast"
     assert h["area"] == {"key": "coast-n39w001", "name": "ECMWF 0.1 degree",
                          "south": 39, "north": 40, "west": -1, "east": 0}
     # its north edge (40.0 N) is land; waves there are filled from the sea
@@ -112,7 +114,7 @@ def test_band_tile_leaves_inland_waves_empty(built):
 def test_world_files(built):
     out, _ = built
     h, layers = read(out / "main" / "world" / "r1" / "f006.sfwx.gz")
-    assert h["hours"] == [6] and h["kind"] == "world"
+    assert h["hours"] == [6] and h["kind"] == "world" and h["provider"] == "ecmwf-map"
     assert layers["wind_v"].shape == (1, 181, 361)
     assert np.nanmax(np.abs(layers["wind_v"] - 2.0)) < 0.051
     h2, l2 = read(out / "main" / "world" / "r2" / "f000.sfwx.gz")
