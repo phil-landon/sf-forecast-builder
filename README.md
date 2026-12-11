@@ -105,6 +105,58 @@ Credits for each model are in the builder and in every file it writes:
 NOAA (GFS; NOAA does not endorse any product), Meteo-France (AROME,
 Licence Ouverte 2.0), ECMWF (CC BY 4.0) and DWD (ICON-EU, CC BY 4.0).
 
+## Ship traffic density (`ais_builder/`)
+
+A second, separate tool cuts ship traffic density maps, made from AIS
+(the radio positions ships send), into small files: where ships spend
+their time, so a map can show shipping lanes and a router can keep clear
+of them. Two sources, each on its own site so the data stay apart:
+
+| Source (`--source`) | Covers | Grid | Period | Licence |
+| --- | --- | --- | --- | --- |
+| EMODnet Human Activities, Vessel Density Map (`emodnet`) | European seas | 1 km (EPSG:3035) | newest complete year (yearly average, all ship types) | CC BY 4.0 |
+| World Bank / IMF Global Shipping Traffic Density (`worldbank`) | whole world | 0.005 degrees (about 500 m) | January 2015 to February 2021 | CC BY 4.0 |
+
+Both become the same unit, hours of ships' time per square kilometre per
+month (a World Bank count of hourly positions divided by the square's
+area and 74 months), on a 0.01 degree grid (about 1 km), and are written
+as:
+
+| File | What |
+| --- | --- |
+| `ais/index.json` | source, period, build time, bounds, tile list, average sizes, credits (written last) |
+| `ais/world.sfais.gz` | whole world at 0.2 degrees, each square the busiest 0.01 degree square inside it |
+| `ais/tiles/n50w005.sfais.gz` | 5 x 5 degree tiles at 0.01 degrees, only where there is traffic |
+| `run.json` | source, period and build time |
+
+The SFAIS format (one byte per square, a log scale from 0.01 to about
+600 hours) is described at the top of `ais_builder/sfais.py`.
+
+```
+python -m ais_builder OUT_DIR --source emodnet
+python -m ais_builder OUT_DIR --source worldbank --quick     # English Channel only
+python -m ais_builder OUT_DIR --source emodnet --input EMODnet_HA_Vessel_Density_allAvg.zip
+```
+
+The World Bank download is about 510 MB; EMODnet's yearly averages are
+found in the attachments of its catalogue record. EMODnet says its 2024
+year is short of satellite AIS from June, so 2024 is only used if no
+newer complete year exists.
+
+`.github/workflows/ais.yml` ("Ship traffic") builds both on the 1st of
+January, April, July and October and publishes them to
+`<prefix>-ais-emodnet` and `<prefix>-ais-worldbank` (same settings as the
+forecasts; sites are created on their first publish). It can be run by
+hand with **Run workflow**, for one source if wanted. Pull requests that
+change the tool build the English Channel from the real downloads,
+without publishing.
+
+Credits, carried in every file's header: "EMODnet Human Activities,
+Vessel Density Map (Cogea), https://emodnet.ec.europa.eu, CC BY 4.0" and
+"Global Shipping Traffic Density, World Bank, from IMF World Seaborne
+Trade Monitoring System data (Cerdeiro, Komaromi, Liu and Saeed, 2020),
+CC BY 4.0". Both are cut down and coarsened from the originals.
+
 ## Tests
 
 ```
