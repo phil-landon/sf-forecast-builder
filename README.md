@@ -119,7 +119,8 @@ of them. Two sources, each on its own site so the data stay apart:
 
 The two don't measure the same thing (EMODnet in hours of ships' time,
 the World Bank in counts of positions, far more than one an hour), so
-each is put on a 0.01 degree grid (about 1 km) and every square is then
+each is put on a fine grid (EMODnet 0.01 degrees, about 1 km; the World
+Bank its own 0.005 degrees, about 550 m) and every square is then
 ranked against all of its own source's squares with traffic: a **traffic
 index** from 1 to 100 (80 means busier than 80 percent of them; 0 is no
 traffic). The index is a relative routing cost, not a measurement, and
@@ -128,13 +129,14 @@ a third source could be added without changing a reader. The files:
 | File | What |
 | --- | --- |
 | `ais/index.json` | source, period, build time, bounds, tile list, average sizes, credits, and `hoursAtIndex` (the density where each index starts, to check the levels) (written last) |
-| `ais/world.sfais.gz` | whole world at 0.2 degrees, each square the busiest 0.01 degree square inside it |
-| `ais/tiles/n50w005.sfais.gz` | 5 x 5 degree tiles at 0.01 degrees, only where there is traffic |
+| `ais/world.sfais.gz` | whole world at 0.2 degrees, each square the busiest fine square inside it |
+| `ais/tiles/n50w005.sfais.gz` | 5 x 5 degree tiles on the source's fine grid (500 x 500 or 1000 x 1000), only where there is traffic |
 | `run.json` | source, period and build time |
 
 The SFAIS format (one byte per square, the index) is described at the
 top of `ais_builder/sfais.py`. The whole world is ranked at once, so a
-World Bank build holds about 1.3 GB in memory; `--quick` ranks against
+World Bank build holds about 5 GB in memory (fine on a GitHub runner,
+which has 16 GB) and takes about an hour; `--quick` ranks against
 the Channel box only.
 
 ```

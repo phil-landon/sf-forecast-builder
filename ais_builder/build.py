@@ -43,7 +43,7 @@ def build(src: sources.Source, out: Path, box=None, now: dt.datetime | None = No
     if box:
         limit = (max(bounds[0], box[0]), max(bounds[1], box[1]),
                  min(bounds[2], box[2]), min(bounds[3], box[3]))
-    cutter = grid.Cutter(src.header, box=limit)
+    cutter = grid.Cutter(src.header, box=limit, step=src.step)
     for north in grid.band_norths(limit):
         t = time.time()
         cutter.add_band(north, src.band(north))
@@ -66,7 +66,7 @@ def build(src: sources.Source, out: Path, box=None, now: dt.datetime | None = No
         "built": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "units": "index 0-100 (rank among the source's squares with traffic)",
         "hoursAtIndex": {str(q): round(cutter.percentile(q), 4) for q in (10, 25, 50, 60, 75, 80, 90, 95, 99)},
-        "step": grid.STEP,
+        "step": src.step,
         "tileDegrees": grid.TILE_DEG,
         "bounds": [round(v, 3) for v in bounds],
         "world": {"file": "world.sfais.gz", "step": grid.WORLD_STEP, "bytes": len(world)},

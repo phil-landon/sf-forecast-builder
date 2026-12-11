@@ -146,12 +146,17 @@ def test_worldbank_counts_become_hours_per_km2_per_month(tmp_path):
     index = build.build(src, out)
     assert index["tiles"] == ["n50w005"] and index["source"] == "worldbank"
     _, levels = sfais.unpack((out / "ais/tiles/n50w005.sfais.gz").read_bytes())
-    # Row of 50.245-50.255 N holds half a source row of 10000 counts.
-    expected = 10000 / 2 / ((0.005 * 111.32) ** 2 * np.cos(np.radians(50.25)) * 74)
-    assert index["hoursAtIndex"]["99"] == pytest.approx(expected, rel=0.06)
-    lane = levels[470:480, 400:500]  # 50.3 to 50.2 N, 1 W to 0
-    assert lane.max() == 100 and levels.max() == 100
-    assert levels[:, :399].max() == 0  # west of the data (column 399 is half in)
+    # Kept on the World Bank's own 0.005 degree grid: 1000 x 1000 a tile,
+    # and the 50.245-50.25 N row holds the whole 10000 counts.
+    h, _ = sfais.unpack((out / "ais/tiles/n50w005.sfais.gz").read_bytes())
+    assert h["step"] == 0.005 and levels.shape == (1000, 1000)
+    assert index["step"] == 0.005
+    expected = 10000 / ((0.005 * 111.32) ** 2 * np.cos(np.radians(50.2475)) * 74)
+    assert index["hoursAtIndex"]["99"] == pytest.approx(expected, rel=0.03)
+    assert levels[950].max() == 100 and (levels[950, 800:] > 0).all()
+    assert levels[:949].max() == 0 and levels[951:].max() == 0  # one row only
+    # West of the data (GDAL's average lets column 799 touch the edge).
+    assert np.flatnonzero(levels[950]).min() >= 799
     assert json.loads((out / "run.json").read_text())["period"] == "2015-01/2021-02"
     assert (out / "ais/world.sfais.gz").exists()
 
