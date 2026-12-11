@@ -102,6 +102,15 @@ class Cutter:
             self.world,
         )
 
+    def percentile(self, q: float) -> float:
+        """Hours at the ``q`` percentile (0-100) of squares with traffic."""
+        some = self.counts[1:]
+        total = some.sum()
+        if total == 0:
+            return 0.0
+        level = 1 + int(np.searchsorted(np.cumsum(some), total * q / 100))
+        return float(sfais.decode(np.array([min(level, 255)]))[0])
+
     def share_at_least(self, hours: float) -> float:
         """Share of squares with some traffic that have at least ``hours``."""
         some = self.counts[1:].sum()

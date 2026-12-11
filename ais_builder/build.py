@@ -42,8 +42,12 @@ def build(src: sources.Source, out: Path, box=None, now: dt.datetime | None = No
                  min(bounds[2], box[2]), min(bounds[3], box[3]))
     cutter = grid.Cutter(src.header, box=limit)
     for north in grid.band_norths(limit):
+        t = time.time()
         cutter.add_band(north, src.band(north))
-        print(f"{src.key}: band {north - grid.TILE_DEG} to {north}: {len(cutter.tiles)} tiles so far")
+        print(
+            f"{src.key}: band {north - grid.TILE_DEG} to {north}: "
+            f"{len(cutter.tiles)} tiles so far ({time.time() - t:.0f} s)"
+        )
 
     site = out / "ais"
     (site / "tiles").mkdir(parents=True, exist_ok=True)
@@ -79,6 +83,9 @@ def build(src: sources.Source, out: Path, box=None, now: dt.datetime | None = No
         f"average {index['tileBytes'] / 1e3:.0f} KB, world {len(world) / 1e3:.0f} KB, "
         f"busiest {cutter.busiest:.0f} h/km2/month, {seconds:.0f} s"
     )
+    print("  squares with traffic, hours at percentiles: " + ", ".join(
+        f"p{q} {cutter.percentile(q):.3g}" for q in (10, 25, 50, 75, 90, 95, 99)
+    ))
     for name, hours in LEVELS.items():
         print(f"  {name} (>= {hours} h): {100 * cutter.share_at_least(hours):.1f}% of squares with traffic")
     return index
