@@ -30,9 +30,10 @@ from . import grid, sources
 
 QUICK_BOX = (45.0, -10.0, 55.0, 5.0)  # south, west, north, east
 
-# The app's levels on the 0-100 index (low 10, medium 60, high 80), and
-# the hours each starts at, printed for each build.
-LEVELS = {"low": 10, "medium": 60, "high": 80}
+# The app's levels on the 0-100 index (low 80, medium 92, high 98, the
+# busiest 99 drawn purple; chosen after comparing real maps, app PR 109), and the hours each
+# starts at, printed for each build.
+LEVELS = {"low": 80, "medium": 92, "high": 98, "busiest": 99}
 
 
 def build(src: sources.Source, out: Path, box=None, now: dt.datetime | None = None) -> dict:
@@ -43,7 +44,8 @@ def build(src: sources.Source, out: Path, box=None, now: dt.datetime | None = No
     if box:
         limit = (max(bounds[0], box[0]), max(bounds[1], box[1]),
                  min(bounds[2], box[2]), min(bounds[3], box[3]))
-    cutter = grid.Cutter(src.header, box=limit, step=src.step)
+    cutter = grid.Cutter(src.header, box=limit, step=src.step,
+                         median=getattr(src, "median", False))
     for north in grid.band_norths(limit):
         t = time.time()
         cutter.add_band(north, src.band(north))
