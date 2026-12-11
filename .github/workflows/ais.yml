@@ -41,7 +41,7 @@ jobs:
     name: ${{ matrix.source }}
     if: github.event_name != 'schedule' || !github.event.repository.private
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
@@ -68,6 +68,16 @@ jobs:
           echo '### ${{ matrix.source }}' >> "$GITHUB_STEP_SUMMARY"
           tail -n 4 build.log | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
           echo "built=true" >> "$GITHUB_OUTPUT"
+
+      # Pull requests: keep the English Channel files for a few days, to
+      # look at.
+      - name: Keep the check's files
+        if: github.event_name == 'pull_request' && steps.build.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ais-${{ matrix.source }}-channel
+          path: out/${{ matrix.source }}
+          retention-days: 3
 
       - name: Publish
         if: github.event_name != 'pull_request' && steps.build.outputs.built == 'true'
