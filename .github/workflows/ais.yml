@@ -1,0 +1,86 @@
+# Builds and publishes ship traffic density maps from AIS, one site per
+# source, every three months:
+#
+#   <prefix>-ais-emodnet    EMODnet Human Activities vessel density (Europe)
+#   <prefix>-ais-worldbank  World Bank / IMF global shipping density
+#
+# Each site has ais/ (index.json, world.sfais.gz, tiles/) and run.json.
+# A source that fails is not published, so its site keeps the last good
+# build. Settings as for the Forecasts workflow: secrets
+# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, variable SITE_PREFIX.
+# Without them everything is built and nothing is published. Sites are
+# created on their first publish.
+
+name: Ship traffic
+
+on:
+  schedule:
+    # 1 January, April, July and October. Neither source changes more
+    # often: EMODnet adds a year about once a year, the World Bank map
+    # has not changed since 2021.
+    - cron: "20 3 1 1,4,7,10 *"
+  workflow_dispatch:
+    inputs:
+      sources:
+        description: "Sources to build, e.g. emodnet (empty = both)"
+        required: false
+  pull_request:
+    paths:
+      - "ais_builder/**"
+      - ".github/workflows/ais.yml"
+
+concurrency:
+  group: ais-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    name: ${{ matrix.source }}
+    if: github.event_name != 'schedule' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [emodnet, worldbank]
+    env:
+      SITE_PREFIX: ${{ vars.SITE_PREFIX }}
+      SOURCES: ${{ inputs.sources }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install numpy rasterio
+
+      - name: Build
+        id: build
+        run: |
+          if [ -n "$SOURCES" ] && [[ ",${SOURCES// /}," != *",${{ matrix.source }},"* ]]; then
+            echo "${{ matrix.source }}: not in SOURCES ($SOURCES)"; echo "built=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          quick=""; [ "${{ github.event_name }}" = pull_request ] && quick="--quick"
+          python -m ais_builder "out/${{ matrix.source }}" --source "${{ matrix.source }}" --work work $quick | tee build.log
+          echo '### ${{ matrix.source }}' >> "$GITHUB_STEP_SUMMARY"
+          tail -n 4 build.log | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Publish
+        if: github.event_name != 'pull_request' && steps.build.outputs.built == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SOURCE: ${{ matrix.source }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$SITE_PREFIX" ]; then
+            echo "::warning::Publishing not set up (see the top of this file): built, not published."; exit 0
+          fi
+          cp packs/site/_headers "out/$SOURCE/_headers"
+          site="$SITE_PREFIX-ais-$SOURCE"
+          npx --yes wrangler@4 pages project create "$site" --production-branch=main || true
+          npx --yes wrangler@4 pages deploy "out/$SOURCE" --project-name="$site" --branch=main --commit-dirty=true
+          echo "### Published https://$site.pages.dev/ais/index.json" >> "$GITHUB_STEP_SUMMARY"
