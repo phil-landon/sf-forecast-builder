@@ -7,14 +7,20 @@
     then        rows x cols bytes, one per square, row by row from the
                 north-west corner (row 0 is the northern edge)
 
-Each byte is a density level (see ``encode``): 0 is no traffic (or less
-than 0.01 hours per square kilometre a month), and 1 to 255 is
+Each byte is a traffic index from 0 to 100: 0 is no traffic, and 1 to
+100 is the square's rank among all the source's squares with traffic
+(a percentile: 80 means busier than 80 percent of them). Each source is
+ranked on its own, so sources that measure in different units (hours,
+counts of positions) come out on the same scale.
 
-    hours = 0.01 * 2 ** ((byte - 1) / 16)
+On the way, densities are kept as a 16-bit log scale (``encode``): 0
+for less than 0.001 hours per square kilometre a month, then
 
-hours of ships' time per square kilometre per month, so 255 is about
-600 hours. One step is about 4.4 percent, much finer than the data's
-own accuracy.
+    hours = 0.001 * 2 ** ((level - 1) / 64)
+
+(one step is about 1.1 percent, and the scale never runs out: World
+Bank counts reach millions), which is what the ranking is worked out
+from.
 """
 
 from __future__ import annotations
@@ -27,25 +33,41 @@ import numpy as np
 
 MAGIC = b"SFAI"
 VERSION = 1
-BASE_HOURS = 0.01
-STEPS_PER_DOUBLING = 16
+BASE_HOURS = 0.001
+STEPS_PER_DOUBLING = 64
+LEVELS = 65536
 
 
 def encode(hours: np.ndarray) -> np.ndarray:
-    """Hours per km2 per month -> one byte per square (NaN and <0.01 -> 0)."""
+    """Hours per km2 per month -> a 16-bit log level (NaN and <0.001 -> 0)."""
     h = np.nan_to_num(np.asarray(hours, dtype="f8"), nan=0.0)
-    out = np.zeros(h.shape, dtype="u1")
+    out = np.zeros(h.shape, dtype="u2")
     some = h >= BASE_HOURS
     if some.any():
-        level = 1 + np.rint(STEPS_PER_DOUBLING * np.log2(h[some] / BASE_HOURS))
-        out[some] = np.clip(level, 1, 255).astype("u1")
+        with np.errstate(over="ignore"):
+            level = 1 + np.rint(STEPS_PER_DOUBLING * np.log2(h[some] / BASE_HOURS))
+        out[some] = np.clip(level, 1, LEVELS - 1).astype("u2")
     return out
 
 
 def decode(levels: np.ndarray) -> np.ndarray:
-    """One byte per square -> hours per km2 per month (0 stays 0)."""
+    """A 16-bit log level -> hours per km2 per month (0 stays 0)."""
     b = np.asarray(levels, dtype="f8")
     return np.where(b > 0, BASE_HOURS * 2 ** ((b - 1) / STEPS_PER_DOUBLING), 0.0)
+
+
+def rank_table(counts: np.ndarray) -> np.ndarray:
+    """From how many squares have each log level (``LEVELS`` counts), the
+    index (0-100) for each level: its percentile among squares with
+    traffic."""
+    out = np.zeros(len(counts), dtype="u1")
+    some = counts[1:].astype("f8")
+    total = some.sum()
+    if total == 0:
+        return out
+    cdf = np.cumsum(some) / total
+    out[1:] = np.clip(np.ceil(100 * cdf), 1, 100).astype("u1")
+    return out
 
 
 def pack(header: dict, levels: np.ndarray) -> bytes:

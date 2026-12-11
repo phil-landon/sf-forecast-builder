@@ -1,9 +1,11 @@
 """Cutting a worldwide density grid into tiles and one world overview.
 
-The fine grid is 0.01 degrees (about 1.1 km north-south). It is built
-one 5-degree band of latitude at a time, so memory stays small:
+The fine grid is each source's own: 0.01 degrees (about 1.1 km
+north-south) for EMODnet, 0.005 degrees (about 550 m) for the World
+Bank. It is read one 5-degree band of latitude at a time:
 
-- tiles: 5 x 5 degree squares (500 x 500 squares), only where there is
+- tiles: 5 x 5 degree squares (500 x 500 squares at 0.01 degrees,
+  1000 x 1000 at 0.005), only where there is
   some traffic, named by their south-west corner like the forecast band
   tiles (``n50w005`` is 50 to 55 N, 5 W to 0);
 - world: the whole world at 0.2 degrees (1800 x 900 squares), each
@@ -19,7 +21,7 @@ import numpy as np
 
 from . import sfais
 
-STEP = 0.01
+STEP = 0.01  # the usual fine grid; a source can have its own
 TILE_DEG = 5
 TILE_CELLS = round(TILE_DEG / STEP)  # 500
 WORLD_STEP = 0.2
@@ -57,10 +59,15 @@ def tile_wests(box: tuple[float, float, float, float] | None = None) -> list[int
 
 @dataclass
 class Cutter:
-    """Takes 5-degree bands of hours per km2 per month and keeps the files."""
+    """Takes 5-degree bands of hours per km2 per month, ranks every square
+    against the whole source (``finish``) and keeps the files.
+
+    Bands are kept as two bytes per square until then: the whole world
+    is about 1.3 GB at 0.01 degrees and 5 GB at 0.005."""
 
     header: dict
     box: tuple[float, float, float, float] | None = None
+    step: float = STEP
     tiles: dict[str, bytes] = field(default_factory=dict)
     world: np.ndarray = field(
         default_factory=lambda: np.zeros(
@@ -68,33 +75,60 @@ class Cutter:
         )
     )
     busiest: float = 0.0
-    counts: np.ndarray = field(default_factory=lambda: np.zeros(256, dtype="i8"))
+    counts: np.ndarray = field(default_factory=lambda: np.zeros(sfais.LEVELS, dtype="i8"))
+    bands: dict[int, np.ndarray] = field(default_factory=dict)
+    table: np.ndarray | None = None
+
+    @property
+    def cells(self) -> int:
+        """Squares along a tile's side."""
+        return round(TILE_DEG / self.step)
+
+    @property
+    def cols(self) -> int:
+        """Squares round the world."""
+        return round(360 / self.step)
 
     def add_band(self, north: int, hours: np.ndarray) -> None:
-        """``hours``: (500, 36000) from 180 W, row 0 at ``north``."""
-        if hours.shape != (TILE_CELLS, BAND_COLS):
-            raise ValueError(f"band must be {TILE_CELLS} x {BAND_COLS}")
+        """``hours``: (cells, cols) from 180 W, row 0 at ``north`` (500 x
+        36000 at 0.01 degrees)."""
+        if hours.shape != (self.cells, self.cols):
+            raise ValueError(f"band must be {self.cells} x {self.cols}")
         levels = sfais.encode(hours)
-        self.counts += np.bincount(levels.ravel(), minlength=256)
+        if self.box:
+            # Only the tiles being built count towards the ranking.
+            keep = np.zeros(self.cols, dtype=bool)
+            for west in tile_wests(self.box):
+                c0 = round((west + 180) / self.step)
+                keep[c0 : c0 + self.cells] = True
+            levels[:, ~keep] = 0
+        self.counts += np.bincount(levels.ravel(), minlength=sfais.LEVELS)
         if levels.any():
-            self.busiest = max(self.busiest, float(np.nanmax(hours)))
-        # World overview: busiest fine square in each 0.2 degree square.
-        r0 = round((90 - north) / WORLD_STEP)
-        rows = TILE_CELLS // WORLD_BLOCK
-        blocks = levels.reshape(rows, WORLD_BLOCK, BAND_COLS // WORLD_BLOCK, WORLD_BLOCK)
-        self.world[r0 : r0 + rows] = np.maximum(
-            self.world[r0 : r0 + rows], blocks.max(axis=(1, 3))
-        )
-        for west in tile_wests(self.box):
-            c0 = round((west + 180) / STEP)
-            part = levels[:, c0 : c0 + TILE_CELLS]
-            if not part.any():
-                continue
-            name = tile_name(north - TILE_DEG, west)
-            self.tiles[name] = sfais.pack(
-                dict(self.header, kind="tile", north=north, west=west, step=STEP),
-                np.ascontiguousarray(part),
-            )
+            self.busiest = max(self.busiest, float(np.nanmax(np.where(levels > 0, hours, 0))))
+            self.bands[north] = levels
+
+    def finish(self) -> None:
+        """Ranks every square and cuts the tiles and the world overview."""
+        self.table = sfais.rank_table(self.counts)
+        for north, levels in sorted(self.bands.items(), reverse=True):
+            index = self.table[levels]
+            # World overview: busiest fine square in each 0.2 degree square.
+            r0 = round((90 - north) / WORLD_STEP)
+            block = round(WORLD_STEP / self.step)
+            rows = self.cells // block
+            blocks = index.reshape(rows, block, self.cols // block, block)
+            self.world[r0 : r0 + rows] = blocks.max(axis=(1, 3))
+            for west in tile_wests(self.box):
+                c0 = round((west + 180) / self.step)
+                part = index[:, c0 : c0 + self.cells]
+                if not part.any():
+                    continue
+                name = tile_name(north - TILE_DEG, west)
+                self.tiles[name] = sfais.pack(
+                    dict(self.header, kind="tile", north=north, west=west, step=self.step),
+                    np.ascontiguousarray(part),
+                )
+        self.bands.clear()
 
     def world_file(self) -> bytes:
         return sfais.pack(
@@ -102,10 +136,17 @@ class Cutter:
             self.world,
         )
 
-    def share_at_least(self, hours: float) -> float:
-        """Share of squares with some traffic that have at least ``hours``."""
-        some = self.counts[1:].sum()
-        if some == 0:
+    def percentile(self, q: float) -> float:
+        """Hours at the ``q`` percentile (0-100) of squares with traffic."""
+        some = self.counts[1:]
+        total = some.sum()
+        if total == 0:
             return 0.0
-        level = int(sfais.encode(np.array([hours]))[0])
-        return float(self.counts[max(level, 1) :].sum() / some)
+        level = 1 + int(np.searchsorted(np.cumsum(some), total * q / 100))
+        return float(sfais.decode(np.array([min(level, sfais.LEVELS - 1)]))[0])
+
+    def index_for_hours(self, hours: float) -> int:
+        """The index a square of ``hours`` gets."""
+        if self.table is None:
+            raise ValueError("finish() first")
+        return int(self.table[sfais.encode(np.array([hours]))[0]])
