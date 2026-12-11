@@ -11,6 +11,9 @@ Writes, ready to publish as one site:
     OUT_DIR/ais/tiles/n50w005.sfais.gz   5 x 5 degree tiles at 0.01 degrees
     OUT_DIR/run.json                 when it was built, from which data
 
+Every square is ranked against all the source's squares with traffic
+(0-100), so ``--quick`` ranks against the Channel only.
+
 ``--quick`` builds only a box round the English Channel (a pull request
 check that the downloads and reading still work).
 """
@@ -27,9 +30,9 @@ from . import grid, sources
 
 QUICK_BOX = (45.0, -10.0, 55.0, 5.0)  # south, west, north, east
 
-# Levels the app starts with (hours per km2 per month); printed for each
-# build so they can be checked against real data.
-LEVELS = {"low": 0.2, "medium": 2.0, "high": 10.0}
+# The app's levels on the 0-100 index (low 10, medium 60, high 80), and
+# the hours each starts at, printed for each build.
+LEVELS = {"low": 10, "medium": 60, "high": 80}
 
 
 def build(src: sources.Source, out: Path, box=None, now: dt.datetime | None = None) -> dict:
@@ -44,10 +47,8 @@ def build(src: sources.Source, out: Path, box=None, now: dt.datetime | None = No
     for north in grid.band_norths(limit):
         t = time.time()
         cutter.add_band(north, src.band(north))
-        print(
-            f"{src.key}: band {north - grid.TILE_DEG} to {north}: "
-            f"{len(cutter.tiles)} tiles so far ({time.time() - t:.0f} s)"
-        )
+        print(f"{src.key}: band {north - grid.TILE_DEG} to {north} read ({time.time() - t:.0f} s)")
+    cutter.finish()
 
     site = out / "ais"
     (site / "tiles").mkdir(parents=True, exist_ok=True)
@@ -63,7 +64,8 @@ def build(src: sources.Source, out: Path, box=None, now: dt.datetime | None = No
         "source": src.key,
         "period": src.period,
         "built": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "units": "hours per km2 per month",
+        "units": "index 0-100 (rank among the source's squares with traffic)",
+        "hoursAtIndex": {str(q): round(cutter.percentile(q), 4) for q in (10, 25, 50, 60, 75, 80, 90, 95, 99)},
         "step": grid.STEP,
         "tileDegrees": grid.TILE_DEG,
         "bounds": [round(v, 3) for v in bounds],
@@ -86,8 +88,8 @@ def build(src: sources.Source, out: Path, box=None, now: dt.datetime | None = No
     print("  squares with traffic, hours at percentiles: " + ", ".join(
         f"p{q} {cutter.percentile(q):.3g}" for q in (10, 25, 50, 75, 90, 95, 99)
     ))
-    for name, hours in LEVELS.items():
-        print(f"  {name} (>= {hours} h): {100 * cutter.share_at_least(hours):.1f}% of squares with traffic")
+    for name, at in LEVELS.items():
+        print(f"  {name} (index {at} and up) starts at {cutter.percentile(at):.3g} h/km2/month")
     return index
 
 
