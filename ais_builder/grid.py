@@ -1,9 +1,11 @@
 """Cutting a worldwide density grid into tiles and one world overview.
 
-The fine grid is 0.01 degrees (about 1.1 km north-south). It is built
-one 5-degree band of latitude at a time, so memory stays small:
+The fine grid is each source's own: 0.01 degrees (about 1.1 km
+north-south) for EMODnet, 0.005 degrees (about 550 m) for the World
+Bank. It is read one 5-degree band of latitude at a time:
 
-- tiles: 5 x 5 degree squares (500 x 500 squares), only where there is
+- tiles: 5 x 5 degree squares (500 x 500 squares at 0.01 degrees,
+  1000 x 1000 at 0.005), only where there is
   some traffic, named by their south-west corner like the forecast band
   tiles (``n50w005`` is 50 to 55 N, 5 W to 0);
 - world: the whole world at 0.2 degrees (1800 x 900 squares), each
@@ -19,7 +21,7 @@ import numpy as np
 
 from . import sfais
 
-STEP = 0.01
+STEP = 0.01  # the usual fine grid; a source can have its own
 TILE_DEG = 5
 TILE_CELLS = round(TILE_DEG / STEP)  # 500
 WORLD_STEP = 0.2
@@ -61,10 +63,11 @@ class Cutter:
     against the whole source (``finish``) and keeps the files.
 
     Bands are kept as two bytes per square until then: the whole world
-    at 0.01 degrees is about 1.3 GB."""
+    is about 1.3 GB at 0.01 degrees and 5 GB at 0.005."""
 
     header: dict
     box: tuple[float, float, float, float] | None = None
+    step: float = STEP
     tiles: dict[str, bytes] = field(default_factory=dict)
     world: np.ndarray = field(
         default_factory=lambda: np.zeros(
@@ -76,17 +79,28 @@ class Cutter:
     bands: dict[int, np.ndarray] = field(default_factory=dict)
     table: np.ndarray | None = None
 
+    @property
+    def cells(self) -> int:
+        """Squares along a tile's side."""
+        return round(TILE_DEG / self.step)
+
+    @property
+    def cols(self) -> int:
+        """Squares round the world."""
+        return round(360 / self.step)
+
     def add_band(self, north: int, hours: np.ndarray) -> None:
-        """``hours``: (500, 36000) from 180 W, row 0 at ``north``."""
-        if hours.shape != (TILE_CELLS, BAND_COLS):
-            raise ValueError(f"band must be {TILE_CELLS} x {BAND_COLS}")
+        """``hours``: (cells, cols) from 180 W, row 0 at ``north`` (500 x
+        36000 at 0.01 degrees)."""
+        if hours.shape != (self.cells, self.cols):
+            raise ValueError(f"band must be {self.cells} x {self.cols}")
         levels = sfais.encode(hours)
         if self.box:
             # Only the tiles being built count towards the ranking.
-            keep = np.zeros(BAND_COLS, dtype=bool)
+            keep = np.zeros(self.cols, dtype=bool)
             for west in tile_wests(self.box):
-                c0 = round((west + 180) / STEP)
-                keep[c0 : c0 + TILE_CELLS] = True
+                c0 = round((west + 180) / self.step)
+                keep[c0 : c0 + self.cells] = True
             levels[:, ~keep] = 0
         self.counts += np.bincount(levels.ravel(), minlength=sfais.LEVELS)
         if levels.any():
@@ -100,17 +114,18 @@ class Cutter:
             index = self.table[levels]
             # World overview: busiest fine square in each 0.2 degree square.
             r0 = round((90 - north) / WORLD_STEP)
-            rows = TILE_CELLS // WORLD_BLOCK
-            blocks = index.reshape(rows, WORLD_BLOCK, BAND_COLS // WORLD_BLOCK, WORLD_BLOCK)
+            block = round(WORLD_STEP / self.step)
+            rows = self.cells // block
+            blocks = index.reshape(rows, block, self.cols // block, block)
             self.world[r0 : r0 + rows] = blocks.max(axis=(1, 3))
             for west in tile_wests(self.box):
-                c0 = round((west + 180) / STEP)
-                part = index[:, c0 : c0 + TILE_CELLS]
+                c0 = round((west + 180) / self.step)
+                part = index[:, c0 : c0 + self.cells]
                 if not part.any():
                     continue
                 name = tile_name(north - TILE_DEG, west)
                 self.tiles[name] = sfais.pack(
-                    dict(self.header, kind="tile", north=north, west=west, step=STEP),
+                    dict(self.header, kind="tile", north=north, west=west, step=self.step),
                     np.ascontiguousarray(part),
                 )
         self.bands.clear()

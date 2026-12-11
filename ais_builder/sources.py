@@ -1,4 +1,5 @@
-"""The two traffic density sources, downloaded and moved to the 0.01 grid.
+"""The two traffic density sources, downloaded and moved to a fine grid
+(0.01 degrees for EMODnet, the World Bank's own 0.005).
 
 EMODnet Human Activities vessel density (Europe)
     Monthly and yearly maps of the time ships spent in each 1 km square,
@@ -8,7 +9,7 @@ EMODnet Human Activities vessel density (Europe)
     (``vesseldensity_allavg``). CC BY 4.0.
 
 World Bank / IMF global shipping traffic density (worldwide)
-    Every hourly AIS position of every ship from January 2015 to
+    Every AIS position of every ship from January 2015 to
     February 2021, counted in 0.005 degree squares (about 500 m), all
     ship types together ("Global Ship Density"). Made by the IMF's World
     Seaborne Trade Monitoring System for the World Bank. CC BY 4.0. It
@@ -37,7 +38,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .grid import BAND_COLS, STEP, TILE_CELLS
+from .grid import STEP, TILE_DEG
 
 EMODNET_RECORD = "0f2f3ff1-30ef-49e1-96e7-8ca78d58a07c"
 EMODNET_API = (
@@ -52,6 +53,7 @@ WORLDBANK_URL = (
 )
 WORLDBANK_PAGE = "https://datacatalog.worldbank.org/search/dataset/0037580"
 WORLDBANK_MONTHS = 74  # January 2015 to February 2021
+WORLDBANK_STEP = 0.005  # its own grid (about 550 m), kept
 
 # Years EMODnet itself says are incomplete (2024: satellite AIS lost from
 # June). Used only when no newer complete year exists.
@@ -138,6 +140,7 @@ class Source:
     path: str  # what rasterio opens (may be /vsizip/...)
     period: str
     counts: bool  # True: World Bank position counts; False: hours/km2/month
+    step: float = STEP  # the fine grid, in degrees (the source's own)
 
     @property
     def header(self) -> dict:
@@ -159,19 +162,21 @@ class Source:
         return (max(s, -90), max(w, -180), min(n, 90), min(e, 180))
 
     def band(self, north: int) -> np.ndarray:
-        """Hours per km2 per month on the 0.01 degree grid, 500 rows from
-        ``north``, 36000 columns from 180 W. Outside the data: 0."""
+        """Hours per km2 per month on the ``step`` grid, a tile's height
+        of rows from ``north``, all the way round from 180 W. Outside the
+        data: 0."""
         import rasterio
         from rasterio.transform import from_origin
         from rasterio.warp import Resampling, reproject
 
-        out = np.full((TILE_CELLS, BAND_COLS), np.nan, dtype="f4")
+        cells, cols = round(TILE_DEG / self.step), round(360 / self.step)
+        out = np.full((cells, cols), np.nan, dtype="f4")
         with rasterio.open(self.path) as src:
             reproject(
                 source=rasterio.band(src, 1),
                 destination=out,
                 src_nodata=src.nodata,
-                dst_transform=from_origin(-180, north, STEP, STEP),
+                dst_transform=from_origin(-180, north, self.step, self.step),
                 dst_crs="EPSG:4326",
                 dst_nodata=np.nan,
                 resampling=Resampling.average,
@@ -181,7 +186,7 @@ class Source:
                 # Mean count in the source's 0.005 degree squares -> hours
                 # per km2 per month.
                 res = abs(src.transform.a)
-                lats = north - STEP * (np.arange(TILE_CELLS) + 0.5)
+                lats = north - self.step * (np.arange(cells) + 0.5)
                 area = (res * KM_PER_DEGREE) ** 2 * np.cos(np.radians(lats))
                 out /= (np.maximum(area, 1e-6) * WORLDBANK_MONTHS)[:, None].astype("f4")
         out[~np.isfinite(out) | (out < 0)] = 0
@@ -207,7 +212,8 @@ def open_worldbank(work: Path, local: Path | None = None) -> Source:
     print(f"World Bank zip holds {names}")
     if not names:
         raise ValueError("no GeoTIFF in the World Bank zip")
-    src = Source("worldbank", f"/vsizip/{z}/{sorted(names)[0]}", "2015-01/2021-02", counts=True)
+    src = Source("worldbank", f"/vsizip/{z}/{sorted(names)[0]}", "2015-01/2021-02", counts=True,
+                 step=WORLDBANK_STEP)
     describe(src.path)
     return src
 
