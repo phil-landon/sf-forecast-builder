@@ -1,0 +1,209 @@
+"""The two traffic density sources, downloaded and moved to the 0.01 grid.
+
+EMODnet Human Activities vessel density (Europe)
+    Monthly and yearly maps of the time ships spent in each 1 km square,
+    from coastal and satellite AIS, in hours per square kilometre per
+    month, on a European equal-area grid (EPSG:3035). Updated about once
+    a year by EMODnet. We use the newest yearly average of all ship types
+    (``vesseldensity_allavg``). CC BY 4.0.
+
+World Bank / IMF global shipping traffic density (worldwide)
+    Every hourly AIS position of every ship from January 2015 to
+    February 2021, counted in 0.005 degree squares (about 500 m), all
+    ship types together ("Global Ship Density"). Made by the IMF's World
+    Seaborne Trade Monitoring System for the World Bank. CC BY 4.0. It
+    has not been updated since 2021; the quarterly build checks again
+    and rebuilds it anyway.
+
+To compare them, both become hours of ships' time per square kilometre
+per month: one hourly position is about one hour of a ship's time, so a
+World Bank count is divided by the square's area and by 74 months.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import time
+import urllib.request
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from .grid import BAND_COLS, STEP, TILE_CELLS
+
+EMODNET_RECORD = "0f2f3ff1-30ef-49e1-96e7-8ca78d58a07c"
+EMODNET_API = (
+    "https://ows.emodnet-humanactivities.eu/geonetwork/srv/api/records/"
+    f"{EMODNET_RECORD}/attachments"
+)
+EMODNET_ZIP = "EMODnet_HA_Vessel_Density_allAvg.zip"
+
+WORLDBANK_URL = (
+    "https://datacatalogfiles.worldbank.org/ddh-published/0037580/DR0045406/"
+    "shipdensity_global.zip"
+)
+WORLDBANK_PAGE = "https://datacatalog.worldbank.org/search/dataset/0037580"
+WORLDBANK_MONTHS = 74  # January 2015 to February 2021
+
+# Years EMODnet itself says are incomplete (2024: satellite AIS lost from
+# June). Used only when no newer complete year exists.
+EMODNET_SHORT_YEARS = {2024}
+
+KM_PER_DEGREE = 111.32
+
+CREDITS = {
+    "emodnet": [
+        "EMODnet Human Activities, Vessel Density Map (Cogea), "
+        "https://emodnet.ec.europa.eu, CC BY 4.0. Cut down and coarsened."
+    ],
+    "worldbank": [
+        "Global Shipping Traffic Density, World Bank, from IMF World Seaborne "
+        "Trade Monitoring System data (Cerdeiro, Komaromi, Liu and Saeed, "
+        "2020), CC BY 4.0. Cut down and coarsened."
+    ],
+}
+
+LICENCE = "https://creativecommons.org/licenses/by/4.0/"
+
+
+def download(url: str, dest: Path, tries: int = 4) -> Path:
+    """Downloads ``url`` to ``dest`` (kept if already there)."""
+    if dest.exists() and dest.stat().st_size > 0:
+        return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_suffix(dest.suffix + ".part")
+    for attempt in range(tries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "ais-builder"})
+            with urllib.request.urlopen(req, timeout=120) as r, open(part, "wb") as f:
+                shutil.copyfileobj(r, f, length=1 << 20)
+            part.rename(dest)
+            return dest
+        except OSError as e:
+            if attempt == tries - 1:
+                raise
+            print(f"download failed ({e}), trying again")
+            time.sleep(10 * (attempt + 1))
+    return dest
+
+
+def emodnet_zip_url() -> str:
+    """The yearly averages zip, found in the record's list of attachments
+    (the fixed name if the list can't be read)."""
+    if os.environ.get("EMODNET_URL"):
+        return os.environ["EMODNET_URL"]
+    try:
+        req = urllib.request.Request(
+            EMODNET_API, headers={"Accept": "application/json", "User-Agent": "ais-builder"}
+        )
+        with urllib.request.urlopen(req, timeout=60) as r:
+            items = json.load(r)
+        for item in items:
+            url = item.get("url", "")
+            if url.endswith(EMODNET_ZIP):
+                return url
+    except (OSError, ValueError) as e:
+        print(f"EMODnet attachment list not read ({e}); using the usual name")
+    return f"{EMODNET_API}/{EMODNET_ZIP}"
+
+
+def pick_year(names: list[str]) -> tuple[str, int]:
+    """The GeoTIFF of the newest complete year among ``names``."""
+    years = {}
+    for n in names:
+        if not n.lower().endswith((".tif", ".tiff")):
+            continue
+        found = [int(y) for y in re.findall(r"(20\d\d)", Path(n).name)]
+        if found:
+            years[n] = max(found)
+    if not years:
+        raise ValueError(f"no yearly GeoTIFF in {names[:20]}")
+    full = [y for y in years.values() if y not in EMODNET_SHORT_YEARS]
+    use = max(full) if full else max(years.values())
+    name = sorted(n for n, y in years.items() if y == use)[0]
+    return name, use
+
+
+@dataclass
+class Source:
+    key: str
+    path: str  # what rasterio opens (may be /vsizip/...)
+    period: str
+    counts: bool  # True: World Bank position counts; False: hours/km2/month
+
+    @property
+    def header(self) -> dict:
+        return {
+            "source": self.key,
+            "period": self.period,
+            "units": "hours per km2 per month",
+            "credits": CREDITS[self.key],
+            "licence": LICENCE,
+        }
+
+    def bounds(self) -> tuple[float, float, float, float]:
+        """(south, west, north, east) in degrees."""
+        import rasterio
+        from rasterio.warp import transform_bounds
+
+        with rasterio.open(self.path) as src:
+            w, s, e, n = transform_bounds(src.crs, "EPSG:4326", *src.bounds, densify_pts=41)
+        return (max(s, -90), max(w, -180), min(n, 90), min(e, 180))
+
+    def band(self, north: int) -> np.ndarray:
+        """Hours per km2 per month on the 0.01 degree grid, 500 rows from
+        ``north``, 36000 columns from 180 W. Outside the data: 0."""
+        import rasterio
+        from rasterio.transform import from_origin
+        from rasterio.warp import Resampling, reproject
+
+        out = np.full((TILE_CELLS, BAND_COLS), np.nan, dtype="f4")
+        with rasterio.open(self.path) as src:
+            reproject(
+                source=rasterio.band(src, 1),
+                destination=out,
+                src_nodata=src.nodata,
+                dst_transform=from_origin(-180, north, STEP, STEP),
+                dst_crs="EPSG:4326",
+                dst_nodata=np.nan,
+                resampling=Resampling.average,
+                num_threads=os.cpu_count() or 1,
+            )
+            if self.counts:
+                # Mean count in the source's 0.005 degree squares -> hours
+                # per km2 per month.
+                res = abs(src.transform.a)
+                lats = north - STEP * (np.arange(TILE_CELLS) + 0.5)
+                area = (res * KM_PER_DEGREE) ** 2 * np.cos(np.radians(lats))
+                out /= (np.maximum(area, 1e-6) * WORLDBANK_MONTHS)[:, None].astype("f4")
+        out[~np.isfinite(out) | (out < 0)] = 0
+        return out
+
+
+def open_emodnet(work: Path, local: Path | None = None) -> Source:
+    z = local or download(emodnet_zip_url(), work / EMODNET_ZIP)
+    with zipfile.ZipFile(z) as f:
+        names = f.namelist()
+    print(f"EMODnet zip holds {len(names)} files: {names[:12]}")
+    name, year = pick_year(names)
+    print(f"EMODnet: using {name} ({year})")
+    return Source("emodnet", f"/vsizip/{z}/{name}", str(year), counts=False)
+
+
+def open_worldbank(work: Path, local: Path | None = None) -> Source:
+    z = local or download(os.environ.get("WORLDBANK_URL", WORLDBANK_URL), work / "shipdensity_global.zip")
+    with zipfile.ZipFile(z) as f:
+        names = [n for n in f.namelist() if n.lower().endswith((".tif", ".tiff"))]
+    print(f"World Bank zip holds {names}")
+    if not names:
+        raise ValueError("no GeoTIFF in the World Bank zip")
+    return Source("worldbank", f"/vsizip/{z}/{sorted(names)[0]}", "2015-01/2021-02", counts=True)
+
+
+OPENERS = {"emodnet": open_emodnet, "worldbank": open_worldbank}
+
