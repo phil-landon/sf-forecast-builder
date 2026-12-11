@@ -57,7 +57,11 @@ def tile_wests(box: tuple[float, float, float, float] | None = None) -> list[int
 
 @dataclass
 class Cutter:
-    """Takes 5-degree bands of hours per km2 per month and keeps the files."""
+    """Takes 5-degree bands of hours per km2 per month, ranks every square
+    against the whole source (``finish``) and keeps the files.
+
+    Bands are kept as two bytes per square until then: the whole world
+    at 0.01 degrees is about 1.3 GB."""
 
     header: dict
     box: tuple[float, float, float, float] | None = None
@@ -68,33 +72,48 @@ class Cutter:
         )
     )
     busiest: float = 0.0
-    counts: np.ndarray = field(default_factory=lambda: np.zeros(256, dtype="i8"))
+    counts: np.ndarray = field(default_factory=lambda: np.zeros(sfais.LEVELS, dtype="i8"))
+    bands: dict[int, np.ndarray] = field(default_factory=dict)
+    table: np.ndarray | None = None
 
     def add_band(self, north: int, hours: np.ndarray) -> None:
         """``hours``: (500, 36000) from 180 W, row 0 at ``north``."""
         if hours.shape != (TILE_CELLS, BAND_COLS):
             raise ValueError(f"band must be {TILE_CELLS} x {BAND_COLS}")
         levels = sfais.encode(hours)
-        self.counts += np.bincount(levels.ravel(), minlength=256)
+        if self.box:
+            # Only the tiles being built count towards the ranking.
+            keep = np.zeros(BAND_COLS, dtype=bool)
+            for west in tile_wests(self.box):
+                c0 = round((west + 180) / STEP)
+                keep[c0 : c0 + TILE_CELLS] = True
+            levels[:, ~keep] = 0
+        self.counts += np.bincount(levels.ravel(), minlength=sfais.LEVELS)
         if levels.any():
-            self.busiest = max(self.busiest, float(np.nanmax(hours)))
-        # World overview: busiest fine square in each 0.2 degree square.
-        r0 = round((90 - north) / WORLD_STEP)
-        rows = TILE_CELLS // WORLD_BLOCK
-        blocks = levels.reshape(rows, WORLD_BLOCK, BAND_COLS // WORLD_BLOCK, WORLD_BLOCK)
-        self.world[r0 : r0 + rows] = np.maximum(
-            self.world[r0 : r0 + rows], blocks.max(axis=(1, 3))
-        )
-        for west in tile_wests(self.box):
-            c0 = round((west + 180) / STEP)
-            part = levels[:, c0 : c0 + TILE_CELLS]
-            if not part.any():
-                continue
-            name = tile_name(north - TILE_DEG, west)
-            self.tiles[name] = sfais.pack(
-                dict(self.header, kind="tile", north=north, west=west, step=STEP),
-                np.ascontiguousarray(part),
-            )
+            self.busiest = max(self.busiest, float(np.nanmax(np.where(levels > 0, hours, 0))))
+            self.bands[north] = levels
+
+    def finish(self) -> None:
+        """Ranks every square and cuts the tiles and the world overview."""
+        self.table = sfais.rank_table(self.counts)
+        for north, levels in sorted(self.bands.items(), reverse=True):
+            index = self.table[levels]
+            # World overview: busiest fine square in each 0.2 degree square.
+            r0 = round((90 - north) / WORLD_STEP)
+            rows = TILE_CELLS // WORLD_BLOCK
+            blocks = index.reshape(rows, WORLD_BLOCK, BAND_COLS // WORLD_BLOCK, WORLD_BLOCK)
+            self.world[r0 : r0 + rows] = blocks.max(axis=(1, 3))
+            for west in tile_wests(self.box):
+                c0 = round((west + 180) / STEP)
+                part = index[:, c0 : c0 + TILE_CELLS]
+                if not part.any():
+                    continue
+                name = tile_name(north - TILE_DEG, west)
+                self.tiles[name] = sfais.pack(
+                    dict(self.header, kind="tile", north=north, west=west, step=STEP),
+                    np.ascontiguousarray(part),
+                )
+        self.bands.clear()
 
     def world_file(self) -> bytes:
         return sfais.pack(
@@ -109,12 +128,10 @@ class Cutter:
         if total == 0:
             return 0.0
         level = 1 + int(np.searchsorted(np.cumsum(some), total * q / 100))
-        return float(sfais.decode(np.array([min(level, 255)]))[0])
+        return float(sfais.decode(np.array([min(level, sfais.LEVELS - 1)]))[0])
 
-    def share_at_least(self, hours: float) -> float:
-        """Share of squares with some traffic that have at least ``hours``."""
-        some = self.counts[1:].sum()
-        if some == 0:
-            return 0.0
-        level = int(sfais.encode(np.array([hours]))[0])
-        return float(self.counts[max(level, 1) :].sum() / some)
+    def index_for_hours(self, hours: float) -> int:
+        """The index a square of ``hours`` gets."""
+        if self.table is None:
+            raise ValueError("finish() first")
+        return int(self.table[sfais.encode(np.array([hours]))[0]])

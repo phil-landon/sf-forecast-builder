@@ -117,20 +117,25 @@ of them. Two sources, each on its own site so the data stay apart:
 | EMODnet Human Activities, Vessel Density Map (`emodnet`) | European seas | 1 km (EPSG:3035) | newest complete year (yearly average, all ship types) | CC BY 4.0 |
 | World Bank / IMF Global Shipping Traffic Density (`worldbank`) | whole world | 0.005 degrees (about 500 m) | January 2015 to February 2021 | CC BY 4.0 |
 
-Both become the same unit, hours of ships' time per square kilometre per
-month (a World Bank count of hourly positions divided by the square's
-area and 74 months), on a 0.01 degree grid (about 1 km), and are written
-as:
+The two don't measure the same thing (EMODnet in hours of ships' time,
+the World Bank in counts of positions, far more than one an hour), so
+each is put on a 0.01 degree grid (about 1 km) and every square is then
+ranked against all of its own source's squares with traffic: a **traffic
+index** from 1 to 100 (80 means busier than 80 percent of them; 0 is no
+traffic). The index is a relative routing cost, not a measurement, and
+a third source could be added without changing a reader. The files:
 
 | File | What |
 | --- | --- |
-| `ais/index.json` | source, period, build time, bounds, tile list, average sizes, credits (written last) |
+| `ais/index.json` | source, period, build time, bounds, tile list, average sizes, credits, and `hoursAtIndex` (the density where each index starts, to check the levels) (written last) |
 | `ais/world.sfais.gz` | whole world at 0.2 degrees, each square the busiest 0.01 degree square inside it |
 | `ais/tiles/n50w005.sfais.gz` | 5 x 5 degree tiles at 0.01 degrees, only where there is traffic |
 | `run.json` | source, period and build time |
 
-The SFAIS format (one byte per square, a log scale from 0.01 to about
-600 hours) is described at the top of `ais_builder/sfais.py`.
+The SFAIS format (one byte per square, the index) is described at the
+top of `ais_builder/sfais.py`. The whole world is ranked at once, so a
+World Bank build holds about 1.3 GB in memory; `--quick` ranks against
+the Channel box only.
 
 ```
 python -m ais_builder OUT_DIR --source emodnet

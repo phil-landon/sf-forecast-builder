@@ -15,9 +15,12 @@ World Bank / IMF global shipping traffic density (worldwide)
     has not been updated since 2021; the quarterly build checks again
     and rebuilds it anyway.
 
-To compare them, both become hours of ships' time per square kilometre
-per month: one hourly position is about one hour of a ship's time, so a
-World Bank count is divided by the square's area and by 74 months.
+Both are first put in hours of ships' time per square kilometre per
+month (a World Bank count divided by the square's area and 74 months),
+but they still don't agree: the World Bank file counts far more
+positions than one an hour (35 to 50 million in a Dover Strait square,
+where EMODnet has about 30 hours a month). So each is then ranked on its
+own into a 0-100 index (sfais.py), which is what the files hold.
 """
 
 from __future__ import annotations
