@@ -124,7 +124,17 @@ Bank its own 0.005 degrees, about 550 m) and every square is then
 ranked against all of its own source's squares with traffic: a **traffic
 index** from 1 to 100 (80 means busier than 80 percent of them; 0 is no
 traffic). The index is a relative routing cost, not a measurement, and
-a third source could be added without changing a reader. The files:
+a third source could be added without changing a reader.
+
+The World Bank map is cleaned before it is ranked: each square takes the
+middle value of the 5 x 5 squares round it (`grid.median_filter`). Its
+open ocean is speckled with lone squares of very high counts; ranked as
+they were, they filled most of the Pacific, Indian Ocean and South
+Atlantic with "medium" and "high" in bands of latitude (the world
+overview keeps the busiest square of each 0.2 degrees). Cleaned, only
+the lanes are left. Lanes narrower than about 1.5 km (three squares)
+go too, which mostly means narrow rivers; EMODnet, which is not
+cleaned, covers European waters. The files:
 
 | File | What |
 | --- | --- |

@@ -11,6 +11,16 @@ Bank. It is read one 5-degree band of latitude at a time:
 - world: the whole world at 0.2 degrees (1800 x 900 squares), each
   square the busiest fine square inside it, so lanes stay visible when a
   map is zoomed far out.
+
+A source can ask for its squares to be cleaned first (``median``): each
+square takes the middle value of the 5 x 5 squares round it. The World
+Bank map's open ocean is speckled with lone squares (and 2 x 2 groups,
+where one of its squares fell across four of ours) of very high counts
+among empty ones; ranked as they were, they made most of the Pacific,
+Indian Ocean and South Atlantic "medium" or "high" in latitude bands,
+because the world overview keeps the busiest square of every 40 x 40
+(Phil's phone, 2026-12-11). The middle value drops lone squares and
+keeps lanes, which are many squares long.
 """
 
 from __future__ import annotations
@@ -27,6 +37,35 @@ TILE_CELLS = round(TILE_DEG / STEP)  # 500
 WORLD_STEP = 0.2
 WORLD_BLOCK = round(WORLD_STEP / STEP)  # 20
 BAND_COLS = round(360 / STEP)  # 36000
+
+
+def median_filter(levels: np.ndarray, above: np.ndarray | None = None,
+                  below: np.ndarray | None = None, size: int = 5,
+                  chunk: int = 4096) -> np.ndarray:
+    """Each square's middle value among the ``size`` x ``size`` squares
+    round it. ``above`` and ``below`` are the bands to the north and south
+    (None: nothing there); east and west wrap round the world. Done a
+    ``chunk`` of columns at a time to keep memory down (25 copies of a
+    whole band would be 3.6 GB at 0.005 degrees)."""
+    r = size // 2
+    rows, cols = levels.shape
+    blank = np.zeros((r, cols), levels.dtype)
+    ext = np.vstack([
+        blank if above is None else above[-r:],
+        levels,
+        blank if below is None else below[:r],
+    ])
+    ext = np.concatenate([ext[:, -r:], ext, ext[:, :r]], axis=1)
+    out = np.empty_like(levels)
+    middle = size * size // 2
+    for c0 in range(0, cols, chunk):
+        c1 = min(cols, c0 + chunk)
+        width = c1 - c0
+        win = ext[:, c0 : c1 + 2 * r]
+        stack = np.stack([win[a : a + rows, b : b + width]
+                          for a in range(size) for b in range(size)])
+        out[:, c0:c1] = np.partition(stack, middle, axis=0)[middle]
+    return out
 
 
 def tile_name(south: int, west: int) -> str:
@@ -78,6 +117,7 @@ class Cutter:
     counts: np.ndarray = field(default_factory=lambda: np.zeros(sfais.LEVELS, dtype="i8"))
     bands: dict[int, np.ndarray] = field(default_factory=dict)
     table: np.ndarray | None = None
+    median: bool = False  # clean lone squares first (see median_filter)
 
     @property
     def cells(self) -> int:
@@ -102,13 +142,17 @@ class Cutter:
                 c0 = round((west + 180) / self.step)
                 keep[c0 : c0 + self.cells] = True
             levels[:, ~keep] = 0
-        self.counts += np.bincount(levels.ravel(), minlength=sfais.LEVELS)
+        if not self.median:
+            # With the median filter the squares are counted once cleaned.
+            self.counts += np.bincount(levels.ravel(), minlength=sfais.LEVELS)
         if levels.any():
             self.busiest = max(self.busiest, float(np.nanmax(np.where(levels > 0, hours, 0))))
             self.bands[north] = levels
 
     def finish(self) -> None:
         """Ranks every square and cuts the tiles and the world overview."""
+        if self.median:
+            self._clean()
         self.table = sfais.rank_table(self.counts)
         for north, levels in sorted(self.bands.items(), reverse=True):
             index = self.table[levels]
@@ -129,6 +173,25 @@ class Cutter:
                     np.ascontiguousarray(part),
                 )
         self.bands.clear()
+
+    def _clean(self) -> None:
+        """Runs median_filter over every band, north first, with the
+        bands either side (as they were) for the rows at its edges, and
+        counts the cleaned squares for the ranking."""
+        norths = sorted(self.bands, reverse=True)
+        above = None  # the band to the north, before cleaning
+        for i, north in enumerate(norths):
+            levels = self.bands[north]
+            south = norths[i + 1] if i + 1 < len(norths) else None
+            below = self.bands[south] if south == north - TILE_DEG else None
+            near = above if above is not None and above[0] == north + TILE_DEG else None
+            clean = median_filter(levels, None if near is None else near[1], below)
+            above = (north, levels)
+            if clean.any():
+                self.bands[north] = clean
+                self.counts += np.bincount(clean.ravel(), minlength=sfais.LEVELS)
+            else:
+                del self.bands[north]
 
     def world_file(self) -> bytes:
         return sfais.pack(

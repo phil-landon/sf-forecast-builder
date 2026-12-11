@@ -135,9 +135,12 @@ def _zip_tif(tmp_path, name, arr, crs, transform, nodata=None):
 def test_worldbank_counts_become_hours_per_km2_per_month(tmp_path):
     from rasterio.transform import from_origin
 
-    # 0.005 degree counts over 50.5-50 N, 1 W-0: a lane along 50.25 N.
+    # 0.005 degree counts over 50.5-50 N, 1 W-0: a lane along 50.25 N,
+    # three squares wide (narrower ones are taken for speckles and
+    # dropped by the median filter), and a lone speckle.
     arr = np.zeros((100, 200), "f4")
-    arr[50, :] = 10000.0
+    arr[49:52, :] = 10000.0
+    arr[80, 100] = 5e6
     arr[0, 0] = -1  # nodata
     z = _zip_tif(tmp_path, "shipdensity_global.tif", arr, "EPSG:4326",
                  from_origin(-1, 50.5, 0.005, 0.005), nodata=-1)
@@ -147,14 +150,16 @@ def test_worldbank_counts_become_hours_per_km2_per_month(tmp_path):
     assert index["tiles"] == ["n50w005"] and index["source"] == "worldbank"
     _, levels = sfais.unpack((out / "ais/tiles/n50w005.sfais.gz").read_bytes())
     # Kept on the World Bank's own 0.005 degree grid: 1000 x 1000 a tile,
-    # and the 50.245-50.25 N row holds the whole 10000 counts.
+    # and the 50.245-50.25 N row (and those either side) hold the whole
+    # 10000 counts.
     h, _ = sfais.unpack((out / "ais/tiles/n50w005.sfais.gz").read_bytes())
     assert h["step"] == 0.005 and levels.shape == (1000, 1000)
     assert index["step"] == 0.005
     expected = 10000 / ((0.005 * 111.32) ** 2 * np.cos(np.radians(50.2475)) * 74)
     assert index["hoursAtIndex"]["99"] == pytest.approx(expected, rel=0.03)
-    assert levels[950].max() == 100 and (levels[950, 800:] > 0).all()
-    assert levels[:949].max() == 0 and levels[951:].max() == 0  # one row only
+    assert levels[950].max() == 100 and (levels[949:952, 803:998] > 0).all()
+    assert levels[:949].max() == 0 and levels[952:].max() == 0  # the lane only
+    assert levels[980, 900] == 0  # the speckle is gone
     # West of the data (GDAL's average lets column 799 touch the edge).
     assert np.flatnonzero(levels[950]).min() >= 799
     assert json.loads((out / "run.json").read_text())["period"] == "2015-01/2021-02"
@@ -181,3 +186,42 @@ def test_emodnet_reprojects_from_the_european_grid(tmp_path):
     for t in index["tiles"]:
         lv = sfais.unpack((out / f"ais/tiles/{t}.sfais.gz").read_bytes())[1]
         assert lv.max() <= 100
+
+
+def test_median_filter_drops_lone_squares_and_keeps_lanes():
+    levels = np.zeros((20, 40), "u2")
+    levels[5, 7] = 9000  # a lone square
+    levels[12:14, 30:32] = 8000  # a 2 x 2 group (one source square)
+    levels[2:5, :] = 5000  # a lane three squares wide, round the world
+    out = grid.median_filter(levels, chunk=16)
+    assert out[5, 7] == 0 and (out[12:14, 30:32] == 0).all()
+    # The lane stays, including where it wraps round from east to west.
+    assert (out[2:5, :] == 5000).all()
+    # The band to the north is used for the rows at the top.
+    above = np.full((20, 40), 7000, "u2")
+    top = grid.median_filter(levels, above=above, chunk=16)
+    assert top[0, 0] == 5000 and out[0, 0] == 0
+
+
+def test_median_cutter_ranks_the_cleaned_squares():
+    band = np.zeros((grid.TILE_CELLS, grid.BAND_COLS), "f4")
+    # Speckles of very high counts all over, and one quiet lane.
+    rng = np.random.default_rng(1)
+    rows = rng.integers(10, 490, 400)
+    cols = rng.integers(10, grid.BAND_COLS - 10, 400)
+    band[rows, cols] = 1e6
+    band[250:253, 1000:9000] = 5.0
+    plain = grid.Cutter({"source": "x"})
+    plain.add_band(55, band)
+    plain.finish()
+    clean = grid.Cutter({"source": "x"}, median=True)
+    clean.add_band(55, band)
+    clean.finish()
+    _, world_plain = sfais.unpack(plain.world_file())
+    _, world_clean = sfais.unpack(clean.world_file())
+    # Without cleaning the speckles are the busiest squares there are.
+    assert world_plain.max() == 100 and (world_plain == 100).sum() >= 300
+    # Cleaned, they are gone and the lane is what is left: every square
+    # of it ranks the same.
+    lane = world_clean[int((90 - 52.5) / 0.2)]
+    assert lane.max() == 100 and (world_clean > 0).sum() == (lane > 0).sum()
