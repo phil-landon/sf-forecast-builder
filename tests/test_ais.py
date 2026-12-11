@@ -67,6 +67,7 @@ def test_cutter_keeps_only_busy_tiles_and_the_world_max():
     r, col = np.argwhere(world == world.max())[0]
     assert (r, col) == (int((90 - 52.5) / 0.2), int((1.235 + 180) / 0.2))
     assert c.share_at_least(10) == 1.0 and c.share_at_least(100) == 0.0
+    assert c.percentile(50) == pytest.approx(40, rel=0.05)
 
 
 def test_pick_year_prefers_newest_complete_year():
