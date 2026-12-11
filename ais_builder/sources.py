@@ -192,7 +192,9 @@ def open_emodnet(work: Path, local: Path | None = None) -> Source:
     print(f"EMODnet zip holds {len(names)} files: {names[:12]}")
     name, year = pick_year(names)
     print(f"EMODnet: using {name} ({year})")
-    return Source("emodnet", f"/vsizip/{z}/{name}", str(year), counts=False)
+    src = Source("emodnet", f"/vsizip/{z}/{name}", str(year), counts=False)
+    describe(src.path)
+    return src
 
 
 def open_worldbank(work: Path, local: Path | None = None) -> Source:
@@ -202,7 +204,37 @@ def open_worldbank(work: Path, local: Path | None = None) -> Source:
     print(f"World Bank zip holds {names}")
     if not names:
         raise ValueError("no GeoTIFF in the World Bank zip")
-    return Source("worldbank", f"/vsizip/{z}/{sorted(names)[0]}", "2015-01/2021-02", counts=True)
+    src = Source("worldbank", f"/vsizip/{z}/{sorted(names)[0]}", "2015-01/2021-02", counts=True)
+    describe(src.path)
+    return src
+
+
+# Places to print raw values at, to check a source's units and its land
+# and missing-data values: (name, lat, lon).
+PROBES = [
+    ("Paris (land)", 48.8566, 2.3522),
+    ("Dover Strait lane", 51.03, 1.47),
+    ("Solent", 50.77, -1.30),
+    ("mid-Channel", 49.9, -2.5),
+    ("Biscay open sea", 46.0, -6.0),
+]
+
+
+def describe(path: str) -> None:
+    """Prints a raster's type, missing-data value and raw values at PROBES."""
+    import rasterio
+    from rasterio.warp import transform
+
+    with rasterio.open(path) as src:
+        print(f"{path}: {src.width} x {src.height}, {src.dtypes[0]}, "
+              f"nodata {src.nodata}, crs {src.crs}, bounds {tuple(round(b, 3) for b in src.bounds)}")
+        xs, ys = transform("EPSG:4326", src.crs, [p[2] for p in PROBES], [p[1] for p in PROBES])
+        for (name, _, _), x, y in zip(PROBES, xs, ys):
+            r, c = src.index(x, y)
+            if 0 <= r < src.height and 0 <= c < src.width:
+                win = rasterio.windows.Window(max(c - 2, 0), max(r - 2, 0), 5, 5)
+                vals = src.read(1, window=win)
+                print(f"  {name}: {vals.ravel().tolist()}")
 
 
 OPENERS = {"emodnet": open_emodnet, "worldbank": open_worldbank}
