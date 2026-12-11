@@ -141,6 +141,7 @@ class Source:
     period: str
     counts: bool  # True: World Bank position counts; False: hours/km2/month
     step: float = STEP  # the fine grid, in degrees (the source's own)
+    median: bool = False  # clean lone squares before ranking (grid.median_filter)
 
     @property
     def header(self) -> dict:
@@ -213,7 +214,7 @@ def open_worldbank(work: Path, local: Path | None = None) -> Source:
     if not names:
         raise ValueError("no GeoTIFF in the World Bank zip")
     src = Source("worldbank", f"/vsizip/{z}/{sorted(names)[0]}", "2015-01/2021-02", counts=True,
-                 step=WORLDBANK_STEP)
+                 step=WORLDBANK_STEP, median=True)
     describe(src.path)
     return src
 
