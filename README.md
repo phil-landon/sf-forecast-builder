@@ -224,6 +224,12 @@ name a run, list only some models (`models`, such as `ecmwf`), and tick
 online. That is useful after a change to the file format, such as a new
 layer.
 
+## Licence
+
+The code is all rights reserved: see `LICENSE`. It may be viewed
+here but not copied, changed or shared without permission. The data
+in the files it builds keeps its own licences, below.
+
 ## Data credit
 
 Every file carries its model's credit line in its header: ECMWF (CC BY
