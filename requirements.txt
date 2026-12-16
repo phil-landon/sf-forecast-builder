@@ -4,3 +4,4 @@ numpy>=1.26
 scipy
 copernicusmarine>=2.0  # backup ocean currents in the GFS files (needs an account)
 rasterio>=1.3  # ship traffic density maps (ais_builder)
+cryptography>=42  # seals on every file (forecast_builder/seal.py)

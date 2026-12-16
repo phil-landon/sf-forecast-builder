@@ -31,7 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from . import grid, models
+from . import grid, models, seal
 from .ecmwf import Source  # noqa: F401  (python -m forecast_builder, older callers)
 from .models import forecast_hours  # noqa: F401
 from .sfwx import MISSING, pack
@@ -94,7 +94,7 @@ def world_file(spec, g, fields, degrees, hour, run_iso, created, credits=None):
     h = header(spec, "world", area("world-%dd" % degrees, "World", -90, -180, 0), [hour],
                run_iso, created, degrees, credits)
     h["area"].update(north=90, east=180)
-    return gzip.compress(pack(h, layers), 6, mtime=0)
+    return gzip.compress(seal.seal(pack(h, layers), seal.env_key()), 6, mtime=0)
 
 
 def write(path, data):
@@ -105,7 +105,7 @@ def write(path, data):
 
 
 def _gz(header_, layers):
-    return gzip.compress(pack(header_, layers), 6, mtime=0)
+    return gzip.compress(seal.seal(pack(header_, layers), seal.env_key()), 6, mtime=0)
 
 
 def build(out_dir, source, run, hours, only_band=None, only_coast=None,
