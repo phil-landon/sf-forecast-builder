@@ -79,6 +79,21 @@ def test_key_text_must_be_32_bytes():
         seal.key_from_text("not base64!")
 
 
+def test_key_text_pasted_by_hand_still_reads():
+    text = base64.b64encode(bytes(range(32))).decode()
+    assert text.endswith("=")
+    for pasted in (text.rstrip("="), " %s\n" % text, text[:20] + "\n" + text[20:]):
+        assert seal.public_bytes(seal.key_from_text(pasted)) == TEST_PUB
+
+
+def test_unreadable_key_warns_and_builds_unsealed(monkeypatch, capsys):
+    monkeypatch.setenv("SEAL_KEY", "not a key!")
+    monkeypatch.setattr(seal, "_env_key", [])
+    assert seal.env_key() is None
+    assert "::error::SEAL_KEY can't be read" in capsys.readouterr().out
+    assert seal.seal(b"abc", seal.env_key()) == b"abc"
+
+
 def test_seals_are_the_same_every_time():
     # Ed25519 signatures are deterministic: the app's tests use this file.
     sealed = seal.seal(small_file(), TEST_KEY)

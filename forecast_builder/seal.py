@@ -38,8 +38,12 @@ GOOD, BAD, NONE = "good", "bad", "none"
 
 
 def key_from_text(text: str) -> Ed25519PrivateKey:
-    """The private key from its base64 text (the SEAL_KEY secret)."""
-    raw = base64.b64decode(text.strip(), validate=True)
+    """The private key from its base64 text (the SEAL_KEY secret).
+
+    Spaces and line breaks are ignored and missing "=" padding is put
+    back, as a secret pasted by hand often loses them."""
+    text = "".join(text.split()).rstrip("=")
+    raw = base64.b64decode(text + "=" * (-len(text) % 4), validate=True)
     if len(raw) != 32:
         raise ValueError("SEAL_KEY must be 32 bytes, base64")
     return Ed25519PrivateKey.from_private_bytes(raw)
@@ -49,10 +53,20 @@ _env_key: list = []
 
 
 def env_key() -> Ed25519PrivateKey | None:
-    """The key in SEAL_KEY, or None when it is not set (read once)."""
+    """The key in SEAL_KEY, or None when it is not set or can't be read
+    (read once). An unreadable key doesn't stop the build: the files
+    are written unsealed, with an error in the log, so forecasts keep
+    coming; devices simply won't pass those files on."""
     if not _env_key:
         text = os.environ.get("SEAL_KEY", "").strip()
-        _env_key.append(key_from_text(text) if text else None)
+        key = None
+        if text:
+            try:
+                key = key_from_text(text)
+            except ValueError as e:
+                print("::error::SEAL_KEY can't be read (%s): files are NOT "
+                      "sealed. Set it to the 44-character base64 key." % e)
+        _env_key.append(key)
     return _env_key[0]
 
 
