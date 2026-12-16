@@ -49,13 +49,15 @@ jobs:
     env:
       SITE_PREFIX: ${{ vars.SITE_PREFIX }}
       SOURCES: ${{ inputs.sources }}
+      # Seals every file (forecast_builder/seal.py); unsealed without it.
+      SEAL_KEY: ${{ secrets.SEAL_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install numpy rasterio
+      - run: pip install numpy rasterio cryptography
 
       - name: Build
         id: build

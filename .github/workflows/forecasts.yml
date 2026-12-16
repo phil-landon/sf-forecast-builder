@@ -73,6 +73,9 @@ jobs:
       # (forecast_builder/cmems.py).
       COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
       COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
+      # Seals every file so a device can check one passed on by another
+      # device (forecast_builder/seal.py); files are unsealed without it.
+      SEAL_KEY: ${{ secrets.SEAL_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -6,6 +6,8 @@
     bytes 10..  JSON header (N bytes, UTF-8)
     then        rows x cols bytes, one per square, row by row from the
                 north-west corner (row 0 is the northern edge)
+    then        a seal when the build has a key (forecast_builder/seal.py,
+                docs/FORMAT.md); readers skip it
 
 Each byte is a traffic index from 0 to 100: 0 is no traffic, and 1 to
 100 is the square's rank among all the source's squares with traffic
@@ -30,6 +32,8 @@ import json
 import struct
 
 import numpy as np
+
+from forecast_builder import seal
 
 MAGIC = b"SFAI"
 VERSION = 1
@@ -80,7 +84,7 @@ def pack(header: dict, levels: np.ndarray) -> bytes:
             raise ValueError(f"header needs {k}")
     text = json.dumps(h, separators=(",", ":"), sort_keys=True).encode()
     raw = MAGIC + struct.pack("<HI", VERSION, len(text)) + text + levels.tobytes()
-    return gzip.compress(raw, compresslevel=9, mtime=0)
+    return gzip.compress(seal.seal(raw, seal.env_key()), compresslevel=9, mtime=0)
 
 
 def unpack(data: bytes) -> tuple[dict, np.ndarray]:

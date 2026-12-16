@@ -26,6 +26,8 @@ import json
 import time
 from pathlib import Path
 
+from forecast_builder import seal
+
 from . import grid, sources
 
 QUICK_BOX = (45.0, -10.0, 55.0, 5.0)  # south, west, north, east
@@ -104,4 +106,5 @@ def main(argv=None) -> None:
     p.add_argument("--quick", action="store_true", help="only the English Channel")
     a = p.parse_args(argv)
     src = sources.OPENERS[a.source](a.work, a.input)
+    print(seal.describe(seal.env_key()))
     build(src, a.out, box=QUICK_BOX if a.quick else None)

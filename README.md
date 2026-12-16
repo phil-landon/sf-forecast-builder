@@ -210,7 +210,9 @@ Settings (Settings > Secrets and variables > Actions):
 - Secrets: `CLOUDFLARE_API_TOKEN` (Account > Cloudflare Pages > Edit) and
   `CLOUDFLARE_ACCOUNT_ID`; `COPERNICUSMARINE_SERVICE_USERNAME` and
   `COPERNICUSMARINE_SERVICE_PASSWORD` for the Copernicus currents (the
-  cmems-* sites are skipped without them).
+  cmems-* sites are skipped without them); `SEAL_KEY`, the private key
+  that seals every file (`forecast_builder/seal.py`; files are written
+  unsealed without it). The ship traffic workflow uses it too.
 - Variable: `SITE_PREFIX` (for example `sf`).
 
 Sites are created on their first publish. Without the settings everything

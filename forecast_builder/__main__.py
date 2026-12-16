@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-from . import build, ecmwf, models
+from . import build, ecmwf, models, seal
 
 
 def online_run(site, index_name="index.json"):
@@ -89,6 +89,7 @@ def main(argv=None):
         built = False
     else:
         print("Using %s run %s, %d forecast times" % (spec.model, run_iso, len(hours)))
+        print(seal.describe(seal.env_key()))
         build.build(a.out, source_for(a.model, run), run, hours,
                     only_band=set(a.band.split(",")) if a.band else None,
                     only_coast=set(a.coast.split(",")) if a.coast else None,

@@ -71,6 +71,24 @@ missing square stays `-32768` and the next value is the change from the
 last square that had one). Decode by adding up along the row.
 `forecast_builder/sfwx.py` has a writer and a reader.
 
+## Seal
+
+When the build has a key (the `SEAL_KEY` secret), every file ends, inside
+the gzip, with a 76-byte seal after its last block:
+
+```
+bytes 0-3    "SEAL"
+bytes 4-11   key ID: the first 8 bytes of the SHA-256 of the 32-byte public key
+bytes 12-75  Ed25519 signature of every byte of the file before the seal
+```
+
+Readers find the blocks through the header's offsets, so they skip the
+seal and need no change. A device given a file by another device (with
+no internet to fetch it again) checks the seal with the public key it
+already holds and doesn't use a file whose seal is missing or doesn't
+match. The ship traffic files (`ais_builder/sfais.py`) are sealed the
+same way. `forecast_builder/seal.py` writes and checks seals.
+
 ## Index (`main/index.json`)
 
 One per model and run, written after every other file. ECMWF's is also
