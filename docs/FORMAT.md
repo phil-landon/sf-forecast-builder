@@ -91,12 +91,13 @@ same way. `forecast_builder/seal.py` writes and checks seals.
 
 ## Index (`main/index.json`)
 
-One per model and run, written after every other file. ECMWF's is also
-written as `ecmwf-0p1.json`.
+One per model and run, written after every other file. ECMWF's main one
+(world files and band tiles) is also written as `ecmwf-0p1.json`; its
+coast squares have an index of their own on their own site.
 
 | Field | Meaning |
 | --- | --- |
-| `provider` | the model run's source: `ecmwf-0p1`, `gfs`, `icon-eu` or `arome` |
+| `provider` | the model run's source: `ecmwf-0p25` (ECMWF world files and band tiles), `ecmwf-0p1` (ECMWF coast squares), `gfs`, `icon-eu`, `arome` or a Copernicus forecast |
 | `model`, `format`, `run`, `created`, `credits` | as in the files |
 | `hours` | the forecast hours of the band tiles and coast squares (3-hourly to 48, then 6-hourly) |
 | `worldHours`, `worldDegrees` | the world files: `world/r<degrees>/f<hour>.sfwx.gz`; empty when the model has none |
@@ -107,3 +108,4 @@ written as `ecmwf-0p1.json`.
 | `area` | the model grid's south, north, west and east edges |
 | `averageBytes` | average gzipped size of each kind of file (`world.r1`, `band.h168`, `coast`, `coast.s1`, ...) |
 | `providers` | the provider of each kind of file (`world`, `band`, `coast`) |
+| `tail` | only for an ECMWF 06 or 18 UTC run, which stops at 144 hours: `{"run", "fromHour"}`, the earlier run the hours from `fromHour` on come from (the same moments, 6 hours further into that run). Files holding those hours say so in their notes |

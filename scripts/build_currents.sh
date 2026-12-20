@@ -36,7 +36,7 @@ fi
 
 run="${RUN:-}"
 if [ -z "$run" ]; then
-  run=$(python3 -c 'from forecast_builder import cmems; print(cmems.latest_run().strftime("%Y-%m-%dT%H"))')
+  run=$(python3 -c 'import sys; from forecast_builder import cmems; print(cmems.latest_run(key=sys.argv[1]).strftime("%Y-%m-%dT%H"))' "$site")
 fi
 run_iso="${run}:00:00Z"
 echo "$site: forecast from $run_iso"

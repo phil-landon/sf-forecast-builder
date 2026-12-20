@@ -654,9 +654,9 @@ class IconEu:
     out_layers = {"wind_u": ("m/s", 0.1), "wind_v": ("m/s", 0.1),
                   "gust": ("m/s", 0.1)}
     strides = {}
-    # ICON-EU runs every 3 hours; we use 00 and 12 UTC only, like ECMWF, to
-    # keep GitHub minutes down.
-    run_every = 12
+    # ICON-EU runs every 3 hours; the 00, 06, 12 and 18 UTC runs go to 120
+    # hours (the others stop at 30), so those four are used.
+    run_every = 6
     # The regular grid we move it to (south, north, west, east) and its
     # step, degrees: the same as DWD's old regular files.
     domain = (29.5, 70.5, -23.5, 62.5)

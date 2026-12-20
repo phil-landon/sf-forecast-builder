@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from ais_builder import sfais
-from forecast_builder import build, seal
+from forecast_builder import models, build, seal
 from forecast_builder.sfwx import pack, unpack
 
 from test_build import FakeSource
@@ -104,7 +104,9 @@ def test_seals_are_the_same_every_time():
 def test_built_files_are_sealed_with_the_key(tmp_path, with_key):
     run = dt.datetime(2026, 12, 9, 12, tzinfo=dt.timezone.utc)
     build.build(str(tmp_path), FakeSource(), run, [0, 3], only_band={"n50w005"},
-                only_coast={"n45w010"}, workers=1, log=lambda *_: None)
+                workers=1, log=lambda *_: None)
+    build.build(str(tmp_path), FakeSource(), run, [0, 3], only_coast={"n45w010"},
+                spec=models.ECMWF_COAST, workers=1, log=lambda *_: None)
     files = [tmp_path / "main" / "world" / "r1" / "f000.sfwx.gz",
              tmp_path / "main" / "band" / "n50w005.h48.sfwx.gz",
              tmp_path / "coast" / "coast" / "n45w010.sfwx.gz"]

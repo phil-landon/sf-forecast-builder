@@ -66,6 +66,30 @@ def test_latest_run_is_midnight_today():
     assert cmems.latest_run(now=now) == RUN
 
 
+def test_latest_run_waits_for_the_days_update():
+    morning = dt.datetime(2026, 12, 10, 9, 10, tzinfo=dt.timezone.utc)
+    yesterday = RUN - dt.timedelta(days=1)
+    # The North-West Shelf reaches 7 days from the day it is made: still
+    # yesterday's forecast (ending 6 days from today), so yesterday's run.
+    old_end = yesterday + dt.timedelta(hours=168)
+    assert cmems.latest_run(now=morning, key="cmems-nws", end_of=lambda r: old_end) == yesterday
+    # Today's update is in: today's.
+    new_end = RUN + dt.timedelta(hours=168)
+    assert cmems.latest_run(now=morning, key="cmems-nws", end_of=lambda r: new_end) == RUN
+    # A forecast that ends an hour short still counts.
+    assert cmems.latest_run(now=morning, key="cmems-glo",
+                            end_of=lambda r: RUN + dt.timedelta(hours=239)) == RUN
+    # Can't tell, or late in the day: today's, as before.
+    assert cmems.latest_run(now=morning, key="cmems-nws", end_of=lambda r: None) == RUN
+    late = dt.datetime(2026, 12, 10, 20, 10, tzinfo=dt.timezone.utc)
+    assert cmems.latest_run(now=late, key="cmems-nws", end_of=lambda r: old_end) == RUN
+
+
+def test_each_forecast_reaches_its_own_end():
+    assert {k: r.hours for k, r in cmems.REGIONS.items()} == {
+        "cmems-glo": 240, "cmems-nws": 168, "cmems-ibi": 240, "cmems-med": 120}
+
+
 def small(key="cmems-nws"):
     return cmems.box(49, 52, -3, 0, 0.02) if key == "cmems-nws" else None
 
@@ -173,7 +197,8 @@ def test_open_adds_circulation_and_tide_and_tries_other_names(monkeypatch):
     monkeypatch.setitem(sys.modules, "copernicusmarine",
                         types.SimpleNamespace(open_dataset=open_dataset))
     region = cmems.Region("x", "X", "X_PRODUCT", ["old-name", "new-name"],
-                          ("uo", "utide"), ("vo", "vtide"), cmems.box(50, 50.5, -1, -0.5, 0.5))
+                          ("uo", "utide"), ("vo", "vtide"), cmems.box(50, 50.5, -1, -0.5, 0.5),
+                          168)
     state = {}
     u, v, lats, lons = cmems._open(region, t, state)
     assert u[0, 0] == pytest.approx(0.8) and v[0, 0] == pytest.approx(0.1)

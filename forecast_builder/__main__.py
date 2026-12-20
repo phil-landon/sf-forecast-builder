@@ -22,8 +22,8 @@ def source_for(key, run):
     if key.startswith("cmems-"):
         from . import cmems
         return cmems.Source(key, run)
-    if key == "ecmwf":
-        return ecmwf.Source(run)
+    if key in models.ECMWF_RESOLUTION:
+        return ecmwf.Source(run, models.ECMWF_RESOLUTION[key])
     if key == "gfs":
         from . import gfs
         return gfs.Source(run)
@@ -37,9 +37,9 @@ def source_for(key, run):
 def latest_run(key, last_hour):
     if key.startswith("cmems-"):
         from . import cmems
-        return cmems.latest_run(last_hour)
-    if key == "ecmwf":
-        return ecmwf.latest_run(last_hour)
+        return cmems.latest_run(last_hour, key=key)
+    if key in models.ECMWF_RESOLUTION:
+        return ecmwf.latest_run(last_hour, resolution=models.ECMWF_RESOLUTION[key])
     if key == "gfs":
         from . import gfs
         return gfs.latest_run(last_hour)

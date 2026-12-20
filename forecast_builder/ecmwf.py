@@ -1,14 +1,24 @@
 """Where ECMWF's free 0.1 degree forecast files are, and how to read them.
 
-ECMWF publishes its IFS forecast as open data under CC BY 4.0. Since the
-20 October 2026 06 UTC run it is published at 0.1 degrees (about 9 km) as
-well as 0.25 degrees. Each forecast step is one GRIB2 file per stream
-("oper" for the atmosphere, "wave" for the wave model) with a JSON-lines
-".index" file next to it that says where each field starts and how long
-it is, so only the wanted fields are downloaded (HTTP range requests).
+ECMWF publishes its IFS forecast as open data under CC BY 4.0, at 0.25
+degrees and, since the 20 October 2026 06 UTC run, at 0.1 degrees (about
+9 km) as well. Each forecast step is one GRIB2 file per stream ("oper"
+for the atmosphere, "wave" for the wave model) with a JSON-lines ".index"
+file next to it that says where each field starts and how long it is, so
+only the wanted fields are downloaded (HTTP range requests).
 
-The 00 and 12 UTC runs go to 360 hours (3-hourly to 144, then 6-hourly);
-the 06 and 18 UTC runs stop at 90 hours, so only 00 and 12 are used.
+Four runs a day. The 00 and 12 UTC runs go to 360 hours (3-hourly to
+144, then 6-hourly); the 06 and 18 UTC runs go to 144 hours (checked on
+the real files, December 2026; ECMWF's pages still said 90). A 06 or 18
+UTC run is built with the hours after its end taken from the run 6 hours
+before it (its "tail"), so every build still reaches 15 days.
+
+A whole run comes out at once: the 0.25 degree files about 7.5 hours
+after the run's time, the 0.1 degree files about 2 hours after those
+(measured on the Google and Amazon copies, 20 December 2026). So the
+world files and band tiles, which are averaged or thinned to 0.5 degrees
+and coarser anyway, are read from the 0.25 degree files, and only the
+coast squares wait for the 0.1 degree ones.
 """
 
 import datetime as dt
@@ -24,9 +34,13 @@ import numpy as np
 from . import grid, rain as rain_
 
 BASE = os.environ.get("ECMWF_OPEN_DATA_URL", "https://storage.googleapis.com/ecmwf-open-data")
-RESOLUTION = "0p1"
+RESOLUTION = "0p1"  # the default, for the coast squares
+# Resolution -> (grid, ending of the file names before the extension).
+RESOLUTIONS = {"0p1": (grid.GLOBAL, "-sfc"), "0p25": (grid.Grid.world(0.25), "")}
 USER_AGENT = "forecast-builder/0.1"
-RUN_EVERY_HOURS = 12
+RUN_EVERY_HOURS = 6
+LONG_RUN_HOURS = 360  # 00 and 12 UTC
+SHORT_RUN_HOURS = 144  # 06 and 18 UTC
 
 # Layer name -> (stream, ECMWF short names to try, units, scale)
 LAYERS = {
@@ -55,10 +69,23 @@ CREDITS = [
 ]
 
 
-def url(run, stream, hour, suffix="grib2"):
+def url(run, stream, hour, suffix="grib2", resolution=RESOLUTION):
     d, h = run.strftime("%Y%m%d"), run.strftime("%H")
-    return "%s/%s/%sz/ifs/%s/%s/%s%s0000-%dh-%s-fc-sfc.%s" % (
-        BASE, d, h, RESOLUTION, stream, d, h, hour, stream, suffix)
+    ending = RESOLUTIONS[resolution][1]
+    return "%s/%s/%sz/ifs/%s/%s/%s%s0000-%dh-%s-fc%s.%s" % (
+        BASE, d, h, resolution, stream, d, h, hour, stream, ending, suffix)
+
+
+def run_hours(run):
+    """The last forecast hour of [run]: 360 at 00 and 12 UTC, 144 at 06
+    and 18 UTC."""
+    return LONG_RUN_HOURS if run.hour % 12 == 0 else SHORT_RUN_HOURS
+
+
+def tail_run(run):
+    """The run whose hours fill in after [run]'s end (the run 6 hours
+    before a 06 or 18 UTC run), or None for a 00 or 12 UTC run."""
+    return None if run.hour % 12 == 0 else run - dt.timedelta(hours=RUN_EVERY_HOURS)
 
 
 def fetch(address, byte_range=None, tries=4):
@@ -106,40 +133,62 @@ def pick(names, entries):
     return next((n for n in names if n in entries), None)
 
 
-def index(run, stream, hour):
-    raw = fetch(url(run, stream, hour, "index"))
+def index(run, stream, hour, resolution=RESOLUTION):
+    raw = fetch(url(run, stream, hour, "index", resolution))
     return None if raw is None else read_index(raw.decode())
 
 
-def latest_run(last_hour, now=None, has=None):
-    """The newest 00 or 12 UTC run whose last wanted step is out for both
-    streams, looking back two days. [has] is for tests."""
-    has = has or (lambda r, s, h: fetch(url(r, s, h, "index")) is not None)
+def latest_run(last_hour=LONG_RUN_HOURS, now=None, has=None, resolution=RESOLUTION):
+    """The newest run that is out for both streams, looking back two days:
+    out to [last_hour] (or its own end, if sooner), and for a 06 or 18 UTC
+    run with its tail out to [last_hour] too. [has] is for tests."""
+    has = has or (lambda r, s, h: fetch(url(r, s, h, "index", resolution)) is not None)
     now = now or dt.datetime.now(dt.timezone.utc)
     run = now.replace(minute=0, second=0, microsecond=0,
                       hour=now.hour // RUN_EVERY_HOURS * RUN_EVERY_HOURS)
+
+    def out(r, h):
+        return all(has(r, s, h) for s in ("oper", "wave"))
+
     for _ in range(48 // RUN_EVERY_HOURS):
-        if all(has(run, s, last_hour) for s in ("oper", "wave")):
+        own = min(last_hour, run_hours(run))
+        tail = tail_run(run)
+        if out(run, own) and (tail is None or last_hour <= own or out(tail, last_hour)):
             return run
         run -= dt.timedelta(hours=RUN_EVERY_HOURS)
-    raise RuntimeError("No complete ECMWF 0.1 degree run in the last two days")
+    raise RuntimeError("No complete ECMWF %s run in the last two days" % resolution)
 
 
 class Source:
-    """Reads one hour's fields from ECMWF's 0.1 degree files. Tests swap
-    in a fake with the same methods."""
+    """Reads one hour's fields from ECMWF's 0.1 or 0.25 degree files
+    ([resolution]). For a 06 or 18 UTC run, hours after its end come from
+    [tail] (by default a Source for the run 6 hours before). Tests swap in
+    a fake with the same methods."""
 
-    def __init__(self, run):
-        self.run = run
-        self.grid = grid.GLOBAL
+    def __init__(self, run, resolution=RESOLUTION, tail=None):
+        self.run, self.resolution = run, resolution
+        self.grid = RESOLUTIONS[resolution][0]
+        self.last_hour = run_hours(run)
+        before = tail_run(run)
+        if tail is None and before is not None:
+            tail = Source(before, resolution)
+        self.tail = tail
         self._index = {}
         self._totals = {}
         self._lock = threading.Lock()
 
+    def tail_info(self, hours):
+        """{"run", "fromHour"} if any of [hours] come from the tail, else
+        None: written into the index so a reader can tell."""
+        later = [h for h in hours if h > self.last_hour]
+        if self.tail is None or not later:
+            return None
+        return {"run": self.tail.run.strftime("%Y-%m-%dT%H:%M:%SZ"), "fromHour": later[0]}
+
     def _entries(self, stream, hour):
         key = (stream, hour)
         if key not in self._index:
-            self._index[key] = index(self.run, stream, hour)
+            self._index[key] = index(self.run, stream, hour, self.resolution)
         return self._index[key]
 
     def field(self, stream, names, hour):
@@ -149,8 +198,8 @@ class Source:
         name = pick(names, entries)
         if name is None:
             return None
-        raw = fetch(url(self.run, stream, hour), entries[name])
-        return None if raw is None else grid.decode_global(raw)
+        raw = fetch(url(self.run, stream, hour, resolution=self.resolution), entries[name])
+        return None if raw is None else grid.decode_global(raw, self.grid)
 
     def rain_total(self, hour):
         """Rain since the start of the run at [hour], in mm (0 at hour 0),
@@ -179,6 +228,10 @@ class Source:
 
     def fields(self, hour):
         """{layer: float32 array on self.grid} for one forecast hour."""
+        if hour > self.last_hour and self.tail is not None:
+            # The same moment, counted from the tail's own run time.
+            offset = int((self.run - self.tail.run).total_seconds() // 3600)
+            return self.tail.fields(hour + offset)
         out = {}
         for layer, (stream, names, _, _) in LAYERS.items():
             if layer == "gust" and hour == 0:

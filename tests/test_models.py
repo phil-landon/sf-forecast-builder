@@ -66,10 +66,15 @@ def test_shipped_coast_list_matches_ecmwf_count():
 
 def test_hours_per_model():
     assert models.GFS.hours() == models.ECMWF.hours() == models.forecast_hours(360)
-    assert models.ECMWF.coast_max_hours == 168 and models.GFS.max_hours == 360
+    assert models.ECMWF_COAST.coast_max_hours == 168 and models.GFS.max_hours == 360
+    assert models.ECMWF.coast is None and models.ECMWF_COAST.band_stride is None
+    assert models.ECMWF_COAST.providers == {"coast": "ecmwf-coast"}
+    assert models.ECMWF_RESOLUTION == {"ecmwf": "0p25", "ecmwf-coast": "0p1"}
     assert models.ICON_EU.coast_max_hours == 120
-    assert models.CMEMS_GLO.hours()[-1] == 168
-    assert build.band_versions_for(models.CMEMS_GLO) == (48, 120, 168)
+    # Copernicus forecasts as far as each reaches
+    assert models.CMEMS_GLO.hours()[-1] == 240 and models.CMEMS_IBI.hours()[-1] == 240
+    assert models.CMEMS_NWS.hours()[-1] == 168 and models.CMEMS_MED.hours()[-1] == 120
+    assert build.band_versions_for(models.CMEMS_GLO) == (48, 120, 168, 240)
     assert build.band_versions_for(models.GFS) == (48, 120, 168, 240, 360)
     assert models.ICON_EU.hours()[-1] == 120 and 51 not in models.ICON_EU.hours()
     assert models.AROME.hours() == list(range(49))
