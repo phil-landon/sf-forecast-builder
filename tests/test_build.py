@@ -6,7 +6,7 @@ import os
 import numpy as np
 import pytest
 
-from forecast_builder import build, grid
+from forecast_builder import build, grid, models
 from forecast_builder.sfwx import unpack
 
 RUN = dt.datetime(2026, 12, 9, 12, tzinfo=dt.timezone.utc)
@@ -17,12 +17,13 @@ class FakeSource:
     ocean current 0.5 m/s east, except a land box (40-45 N, 10 W-0) where
     waves and currents are missing."""
 
-    def __init__(self, missing_hours=()):
-        self.grid = grid.GLOBAL
-        lat = np.linspace(-90, 90, grid.ROWS, dtype=np.float32)[:, None]
-        self.lat = np.repeat(lat, grid.COLS, axis=1)
-        self.land = np.zeros((grid.ROWS, grid.COLS), bool)
-        self.land[1300:1350, 1700:1800] = True
+    def __init__(self, missing_hours=(), g=grid.GLOBAL):
+        self.grid = g
+        lat = np.linspace(-90, 90, g.rows, dtype=np.float32)[:, None]
+        self.lat = np.repeat(lat, g.cols, axis=1)
+        self.land = np.zeros((g.rows, g.cols), bool)
+        r0, c0 = g.points(130), g.points(170)  # 40 N, 10 W
+        self.land[r0:r0 + g.points(5), c0:c0 + g.points(10)] = True
         self.missing_hours = set(missing_hours)
 
     def sea(self):
@@ -43,12 +44,25 @@ class FakeSource:
         return out
 
 
+QUARTER = grid.Grid.world(0.25)
+
+
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
+    """ECMWF's world files and band tiles from a 0.25 degree source; its
+    coast squares (their own build) in "coast"."""
     out = tmp_path_factory.mktemp("out")
     hours = [0, 3, 6, 54]
-    index = build.build(str(out), FakeSource(missing_hours={54}), RUN, hours,
-                        only_band={"n40w010", "n50w005"}, only_coast={"n39w001", "n45w010"},
+    index = build.build(str(out), FakeSource(missing_hours={54}, g=QUARTER), RUN, hours,
+                        only_band={"n40w010", "n50w005"}, workers=2, log=lambda *_: None)
+    return out, index
+
+
+@pytest.fixture(scope="module")
+def built_coast(tmp_path_factory):
+    out = tmp_path_factory.mktemp("coast")
+    index = build.build(str(out), FakeSource(missing_hours={54}), RUN, [0, 3, 6, 54],
+                        only_coast={"n39w001", "n45w010"}, spec=models.ECMWF_COAST,
                         workers=2, log=lambda *_: None)
     return out, index
 
@@ -78,15 +92,26 @@ def test_index(built):
         old = json.load(f)
     with open(out / "main" / "index.json") as f:
         assert json.load(f) == old  # same index under both names
-    assert old["format"] == build.FORMAT and old["provider"] == "ecmwf-0p1"
-    assert old["providers"] == {"world": "ecmwf-map", "band": "ecmwf-band", "coast": "ecmwf-coast"}
-    assert old["bandStep"] == 0.5 and old["coastStep"] == 0.1 and old["coastVersions"] == {}
+    assert old["format"] == build.FORMAT and old["provider"] == "ecmwf-0p25"
+    assert old["providers"] == {"world": "ecmwf-map", "band": "ecmwf-band"}
+    assert old["bandStep"] == 0.5 and old["coastStep"] is None
     assert old["bandVersions"] == [48, 120, 168, 240, 360]
-    assert old["coastHours"] == [0, 3, 6]
-    assert set(old["averageBytes"]) >= {"band.h48", "band.h120", "band.h360", "coast"}
-    with open(out / "main" / "coast.json") as f:
-        assert json.load(f)["squares"] == ["n39w001", "n45w010"]
+    assert old["coastHours"] == [] and old["coastFile"] is None
+    assert set(old["averageBytes"]) >= {"band.h48", "band.h120", "band.h360"}
+    assert not (out / "main" / "coast.json").exists()
+    assert "tail" not in index  # a 12 UTC run reaches 15 days on its own
     assert "ECMWF" in index["credits"][0]
+
+
+def test_coast_index(built_coast):
+    out, index = built_coast
+    assert index["provider"] == "ecmwf-0p1" and index["providers"] == {"coast": "ecmwf-coast"}
+    assert index["coastStep"] == 0.1 and index["coastVersions"] == {}
+    assert index["coastHours"] == [0, 3, 6] and index["bandTiles"] == []
+    assert index["worldHours"] == [] and "coast" in index["averageBytes"]
+    with open(out / "main" / "coast.json") as f:
+        assert json.load(f) == {"run": "2026-12-09T12:00:00Z", "squares": ["n39w001", "n45w010"]}
+    assert not (out / "main" / "band").exists() and not (out / "main" / "world").exists()
 
 
 def test_band_tile_values_and_versions(built):
@@ -95,7 +120,7 @@ def test_band_tile_values_and_versions(built):
     assert h["hours"] == [0, 3, 6] and h["area"]["north"] == 55
     assert h["provider"] == "ecmwf-band"
     u = layers["wind_u"]
-    assert u.shape == (3, 11, 11)
+    assert u.shape == (3, 11, 11)  # 0.25 degree source, every 2nd point
     assert u[0, 0, 0] == pytest.approx(5.0)  # 50 N / 10
     assert u[2, -1, 0] == pytest.approx(5.5 + 6)  # 55 N at hour 6
     assert np.isnan(layers["gust"][0]).all() and layers["gust"][1, 0, 0] == pytest.approx(9.0)
@@ -108,14 +133,23 @@ def test_band_tile_values_and_versions(built):
         assert os.path.exists(out / "main" / "band" / ("n50w005.h%d.sfwx.gz" % v))
 
 
+LONG_HOURS = [0, 48, 54, 120, 126, 168, 174, 240, 246, 360]
+
+
 @pytest.fixture(scope="module")
 def built_long(tmp_path_factory):
     """A 15-day run, thinned to a few times either side of each version's end."""
     out = tmp_path_factory.mktemp("long")
-    hours = [0, 48, 54, 120, 126, 168, 174, 240, 246, 360]
-    index = build.build(str(out), FakeSource(), RUN, hours,
-                        only_band={"n50w005"}, only_coast={"n39w001"}, world=False,
-                        workers=2, log=lambda *_: None)
+    index = build.build(str(out), FakeSource(g=QUARTER), RUN, LONG_HOURS,
+                        only_band={"n50w005"}, world=False, workers=2, log=lambda *_: None)
+    return out, index
+
+
+@pytest.fixture(scope="module")
+def built_long_coast(tmp_path_factory):
+    out = tmp_path_factory.mktemp("longcoast")
+    index = build.build(str(out), FakeSource(), RUN, LONG_HOURS, only_coast={"n39w001"},
+                        spec=models.ECMWF_COAST, workers=2, log=lambda *_: None)
     return out, index
 
 
@@ -130,16 +164,16 @@ def test_fifteen_day_band_versions_each_stop_at_their_end(built_long):
     assert h["hours"] == [0, 48, 54, 120, 126, 168, 174, 240, 246, 360]
 
 
-def test_ecmwf_coast_squares_stop_at_seven_days(built_long):
-    out, index = built_long
+def test_ecmwf_coast_squares_stop_at_seven_days(built_long_coast):
+    out, index = built_long_coast
     h, layers = read(out / "coast" / "coast" / "n39w001.sfwx.gz")
     assert h["hours"] == [0, 48, 54, 120, 126, 168]
     assert layers["wind_u"].shape[0] == 6
     assert index["coastHours"] == h["hours"]
 
 
-def test_coast_square_full_detail_and_wave_fill(built):
-    out, _ = built
+def test_coast_square_full_detail_and_wave_fill(built_coast):
+    out, _ = built_coast
     h, layers = read(out / "coast" / "coast" / "n39w001.sfwx.gz")
     assert layers["wind_u"].shape == (3, 11, 11)
     assert h["provider"] == "ecmwf-coast"
@@ -180,3 +214,26 @@ def test_no_data_at_all_fails(tmp_path):
     with pytest.raises(RuntimeError):
         build.build(str(tmp_path), FakeSource(missing_hours={0, 3}), RUN, [0, 3],
                     only_band={"n40w010"}, only_coast=set(), log=lambda *_: None)
+
+
+class TailSource(FakeSource):
+    """A 06 UTC run whose hours after 144 come from the run before."""
+
+    def tail_info(self, hours):
+        later = [h for h in hours if h > 144]
+        return {"run": "2026-12-09T00:00:00Z", "fromHour": later[0]} if later else None
+
+
+def test_tail_is_in_the_index_and_the_later_files(tmp_path):
+    run = RUN.replace(hour=6)
+    index = build.build(str(tmp_path), TailSource(g=QUARTER), run, [0, 48, 144, 150, 360],
+                        only_band={"n50w005"}, workers=1, log=lambda *_: None)
+    assert index["run"] == "2026-12-09T06:00:00Z"
+    assert index["tail"] == {"run": "2026-12-09T00:00:00Z", "fromHour": 150}
+    h48, _ = read(tmp_path / "main" / "band" / "n50w005.h48.sfwx.gz")
+    h360, _ = read(tmp_path / "main" / "band" / "n50w005.h360.sfwx.gz")
+    assert len(h48["notes"]) == 1  # all its own
+    assert "From hour 150" in h360["notes"][-1] and "2026-12-09T00:00:00Z" in h360["notes"][-1]
+    w0, _ = read(tmp_path / "main" / "world" / "r2" / "f000.sfwx.gz")
+    w360, _ = read(tmp_path / "main" / "world" / "r2" / "f360.sfwx.gz")
+    assert len(w0["notes"]) == 1 and "From hour 150" in w360["notes"][-1]

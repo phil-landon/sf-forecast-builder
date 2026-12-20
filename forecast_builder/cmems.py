@@ -22,8 +22,15 @@ day, and its part of the current stays as good days ahead.
 
 Copernicus Marine data is free, including for commercial use, with
 credit. It needs a (free) account: COPERNICUSMARINE_SERVICE_USERNAME and
-COPERNICUSMARINE_SERVICE_PASSWORD. The forecasts are updated daily; a
-build uses the forecast from 00 UTC today.
+COPERNICUSMARINE_SERVICE_PASSWORD.
+
+The forecasts are updated once a day, around midday UTC (global about 12,
+Iberia-Biscay-Ireland about 14), and reach 10 days (global and
+Iberia-Biscay-Ireland), 7 (North-West Shelf) or 5 (Mediterranean 15-minute
+currents) ahead. A build starts at 00 UTC today. It counts as today's
+only once the forecast reaches further than yesterday's did
+(latest_run), so a build waits for the day's update instead of
+publishing yesterday's forecast again.
 """
 
 import datetime as dt
@@ -104,9 +111,11 @@ class Region:
     the years); [east] and [north] are the variables added up for each
     part of the current."""
 
-    def __init__(self, key, name, product, datasets, east, north, g):
+    def __init__(self, key, name, product, datasets, east, north, g, hours):
         self.key, self.name, self.product = key, name, product
         self.datasets, self.east, self.north, self.grid = datasets, east, north, g
+        # How far ahead the forecast reaches from 00 UTC on the day it is made.
+        self.hours = hours
         self.credits = ["Ocean surface currents (%s, tide included): %s" % (
             name, CREDIT % ("%s (%s)" % (name, product)))]
 
@@ -121,22 +130,22 @@ REGIONS = {r.key: r for r in (
     Region("cmems-glo", "Global Ocean Physics Analysis and Forecast",
            "GLOBAL_ANALYSISFORECAST_PHY_001_024",
            ["cmems_mod_glo_phy_anfc_merged-uv_PT1H-i"],
-           ("uo", "utide"), ("vo", "vtide"), grid.Grid.world(1 / 12)),
+           ("uo", "utide"), ("vo", "vtide"), grid.Grid.world(1 / 12), 240),
     Region("cmems-nws", "Atlantic - European North West Shelf - Ocean Physics "
            "Analysis and Forecast", "NWSHELF_ANALYSISFORECAST_PHY_004_013",
            ["cmems_mod_nws_phy-cur_anfc_1.5km-2D_PT1H-i",
             "cmems_mod_nws_phycur_anfc_1.5km-2D_PT1H-i"],
-           ("uo",), ("vo",), box(46, 62.7, -16, 13, 0.02)),
+           ("uo",), ("vo",), box(46, 62.7, -16, 13, 0.02), 168),
     Region("cmems-ibi", "Atlantic-Iberian Biscay Irish - Ocean Physics Analysis "
            "and Forecast", "IBI_ANALYSISFORECAST_PHY_005_001",
            ["cmems_mod_ibi_phy-cur_anfc_0.027deg-2D_PT15M-i",
             "cmems_mod_ibi_phy_anfc_0.027deg-2D_PT15M-i"],
-           ("uo",), ("vo",), box(26, 56, -19, 5, 0.025)),
+           ("uo",), ("vo",), box(26, 56, -19, 5, 0.025), 240),
     Region("cmems-med", "Mediterranean Sea Physics Analysis and Forecast",
            "MEDSEA_ANALYSISFORECAST_PHY_006_013",
            ["cmems_mod_med_phy-cur_anfc_4.2km_PT15M-i",
             "cmems_mod_med_phy-cur_anfc_4.2km-2D_PT15M-i"],
-           ("uo",), ("vo",), box(30.2, 45.96, -17.28, 36.28, 0.04)),
+           ("uo",), ("vo",), box(30.2, 45.96, -17.28, 36.28, 0.04), 120),
 )}
 
 # What the toolbox says when a time is past the end of the forecast (the
@@ -148,11 +157,47 @@ PAST_THE_END = "exceed the dataset coordinates"
 TIME_LIMIT = 300
 
 
-def latest_run(_last_hour=None, now=None):
-    """00 UTC today: Copernicus forecasts are updated once a day and
-    always reach well past today."""
+# Past this hour (UTC) a build goes ahead with what there is, even if the
+# day's update has not come, as builds did before.
+LATE_HOUR = 20
+
+
+def dataset_end(region):
+    """The last time [region]'s forecast holds, or None if it can't be read."""
+    import copernicusmarine  # only needed for real builds
+
+    start = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)
+    for name in region.datasets:
+        try:
+            ds = copernicusmarine.open_dataset(
+                dataset_id=name, variables=[region.east[0]],
+                start_datetime=start.strftime("%Y-%m-%dT%H:%M:%S"))
+        except Exception:  # unknown name: try the next
+            continue
+        try:
+            t = ds["time"].values[-1]
+            return dt.datetime.fromisoformat(str(t)[:19]).replace(tzinfo=dt.timezone.utc)
+        except Exception:
+            return None
+        finally:
+            ds.close()
+    return None
+
+
+def latest_run(_last_hour=None, now=None, key=None, end_of=dataset_end):
+    """00 UTC today once [key]'s forecast has had today's update (it
+    reaches more than half a day further than yesterday's did), else 00
+    UTC yesterday, so the site keeps the build it has. After LATE_HOUR, or
+    when the end can't be read, or with no [key], 00 UTC today."""
     now = now or dt.datetime.now(dt.timezone.utc)
-    return now.replace(hour=0, minute=0, second=0, microsecond=0)
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if key is None or now.hour >= LATE_HOUR:
+        return today
+    region = REGIONS[key]
+    end = end_of(region)
+    if end is None or end >= today + dt.timedelta(hours=region.hours - 12):
+        return today
+    return today - dt.timedelta(days=1)
 
 
 def _open(region, time, state):

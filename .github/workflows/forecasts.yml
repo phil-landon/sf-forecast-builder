@@ -1,8 +1,10 @@
 # Builds and publishes every model's forecast files, one site per model:
 #
 #   <prefix>-gfs-maps     GFS world files and 0.5 degree band tiles (maps/)
-#   <prefix>-ecmwf-maps   ECMWF 0.1 degree world files and band tiles (maps/)
-#   <prefix>-ecmwf-coast  ECMWF 0.1 degree coast squares
+#   <prefix>-ecmwf-maps   ECMWF world files and band tiles, from its 0.25
+#                         degree files (maps/)
+#   <prefix>-ecmwf-coast  ECMWF 0.1 degree coast squares (coast/, with
+#                         maps/coast.json and maps/index.json)
 #   <prefix>-icon-maps    ICON-EU coast squares (maps/ and coast/)
 #   <prefix>-arome-maps   AROME coast squares (maps/ and coast/)
 #   <prefix>-cmems-glo-maps  Copernicus Marine global currents (world
@@ -11,8 +13,10 @@
 #                         Marine regional currents (coast squares)
 #
 # Each site has maps/ (and coast/) and run.json (the run it holds).
-# A model whose newest run is already online is skipped. A model that fails
-# is not published, so its site keeps the last good run.
+# A model whose newest run is already online is skipped (in about a
+# minute), so the workflow wakes every 30 minutes and each run goes out
+# soon after its model publishes it. A model that fails is not published,
+# so its site keeps the last good run.
 #
 # Settings: secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID;
 # variable SITE_PREFIX (for example "sf"). Without them everything is built, nothing published.
@@ -24,10 +28,13 @@ name: Forecasts
 
 on:
   schedule:
-    # GFS and AROME every 6 h, ECMWF and ICON-EU twice a day, Copernicus
-    # currents once a day. A wake-up with nothing new for a model ends in
-    # about a minute.
-    - cron: "50 4,5,10,11,16,17,22,23 * * *"
+    # Every 30 minutes: GFS, ECMWF (0.25 and 0.1 degree files apart),
+    # ICON-EU and AROME four runs a day each, Copernicus currents once a
+    # day after its update. Times are when each comes out (measured
+    # December 2026): ECMWF 0.25 degree about 7.5 h after the run, 0.1
+    # degree about 9.5 h; GFS about 4 to 5 h; Copernicus about 12 to 14
+    # UTC. GitHub starts scheduled runs up to about half an hour late.
+    - cron: "10,40 * * * *"
   workflow_dispatch:
     inputs:
       run:
@@ -47,10 +54,6 @@ on:
       - "scripts/**"
       - ".github/workflows/forecasts.yml"
 
-concurrency:
-  group: forecasts-${{ github.ref }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
@@ -60,10 +63,15 @@ jobs:
     if: github.event_name != 'schedule' || !github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # One build of each model at a time, so a long currents build doesn't
+    # hold up the next ECMWF one.
+    concurrency:
+      group: forecasts-${{ github.ref }}-${{ matrix.model }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
-        model: [gfs, ecmwf, icon, arome, cmems-glo, cmems-nws, cmems-ibi, cmems-med]
+        model: [gfs, ecmwf, ecmwf-coast, icon, arome, cmems-glo, cmems-nws, cmems-ibi, cmems-med]
     env:
       SITE_PREFIX: ${{ vars.SITE_PREFIX }}
       RUN: ${{ inputs.run }}
@@ -107,7 +115,7 @@ jobs:
             npx --yes wrangler@4 pages project create "$2" --production-branch=main || true
             npx --yes wrangler@4 pages deploy "$1" --project-name="$2" --branch=main --commit-dirty=true
           }
-          # Coast squares first: the main ECMWF site's index points at them.
-          if [ "$MODEL" = ecmwf ]; then deploy out/ecmwf-coast "$SITE_PREFIX-ecmwf-coast"; fi
-          deploy "out/$MODEL" "$SITE_PREFIX-$MODEL-maps"
-          echo "### Published https://$SITE_PREFIX-$MODEL-maps.pages.dev/run.json" >> "$GITHUB_STEP_SUMMARY"
+          site="$SITE_PREFIX-$MODEL-maps"
+          if [ "$MODEL" = ecmwf-coast ]; then site="$SITE_PREFIX-ecmwf-coast"; fi
+          deploy "out/$MODEL" "$site"
+          echo "### Published https://$site.pages.dev/run.json" >> "$GITHUB_STEP_SUMMARY"

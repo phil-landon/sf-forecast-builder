@@ -16,17 +16,22 @@ on real runs (9 and 10 December 2026):
 
 | Model | World | Band tiles | Coast squares | Ahead | Run time |
 | --- | --- | --- | --- | --- | --- |
-| ECMWF IFS (`--model ecmwf`) | about 130 / 40 KB a time (with rain) | 2,186 tiles, 17 KB (`h168`), 8 KB (`h48`) | 10,814 at 0.1 degrees (about 9 km), 13 KB, to 7 days | 15 days (00 and 12 UTC runs) | about 2 min for 7 days; longer for 15 |
+| ECMWF IFS (`--model ecmwf`, from its 0.25 degree files) | about 130 / 40 KB a time (with rain) | 2,186 tiles, 17 KB (`h168`), 8 KB (`h48`) | none | 15 days, four runs a day | about 2 min for 7 days; longer for 15 |
+| ECMWF IFS coast (`--model ecmwf-coast`, from its 0.1 degree files) | none | none | 10,814 at 0.1 degrees (about 9 km), 13 KB, to 7 days | 7 days, four runs a day | about 2 min |
 | NOAA GFS (`gfs`) | 108 / 34 KB a time (with rain) | 2,161 tiles, 16 KB / 8 KB | none | 15 days | under 1 min for 7 days; longer for 15 |
 | DWD ICON-EU (`icon`) | none | none | 1,228 at 0.0625 degrees (about 7 km), 16 KB; wind and gusts only | 5 days | under 1 min |
-| Copernicus Marine global currents (`cmems-glo`) | 1 and 2 degrees | 0.5 degrees | 1/12 degree (about 9 km); every hour, band tiles too | 7 days | about 6 min |
+| Copernicus Marine global currents (`cmems-glo`) | 1 and 2 degrees | 0.5 degrees | 1/12 degree (about 9 km); every hour, band tiles too | 10 days | about 15 min |
 | Copernicus Marine North-West Shelf (`cmems-nws`) | none | none | 0.02 degrees (from about 1.5 km), every hour | 7 days | about 3 min |
-| Copernicus Marine Iberia-Biscay-Ireland (`cmems-ibi`) | none | none | 0.025 degrees (from about 2.5 km), every hour | 7 days | about 3 min |
+| Copernicus Marine Iberia-Biscay-Ireland (`cmems-ibi`) | none | none | 0.025 degrees (from about 2.5 km), every hour | 10 days | about 5 min |
 | Copernicus Marine Mediterranean (`cmems-med`) | none | none | 0.04 degrees (from about 4 km), every hour | about 5 days | about 3 min |
 | Meteo-France AROME (`arome`) | none | none | 243 squares in 37.5 to 55.4 N, 12 W to 16 E at 0.025 degrees (about 2.5 km), 56 KB; wind and gusts only; plus an hourly version `<square>.s1.sfwx.gz`, 158 KB | 2 days | about 2.5 min |
 
 ECMWF and GFS go to 15 days (360 hours) in their world files and band
-tiles. Band tiles come in one version per length (2, 5, 7, 10 and 15
+tiles. ECMWF runs four times a day: the 00 and 12 UTC runs go to 15 days,
+the 06 and 18 UTC runs to 6 days (144 hours), so a 06 or 18 UTC build
+takes its hours after 144 from the run 6 hours before; its index says so
+(`"tail": {"run": ..., "fromHour": 150}`), and so do the notes of the
+files that hold those hours. Band tiles come in one version per length (2, 5, 7, 10 and 15
 days, up to the model's own end), so a phone downloads only as far ahead
 as it wants. ECMWF's coast squares stop at 7 days: a 9 km grid adds
 nothing that far ahead, and a second version of 10,814 squares would not
@@ -39,7 +44,8 @@ each model's area, so every model's squares have the same names.
 Each run also writes, in `main/`, `index.json` (the run, times, which
 files exist, average sizes, credits, and `coastBase`, where the coast
 squares are published) and, for models with coast squares, `coast.json`
-(their names). ECMWF's index is also written as `ecmwf-0p1.json`. The
+(their names). ECMWF's main index is also written as `ecmwf-0p1.json`
+(an older name, kept for older readers). The
 index is written last, so a reader never sees a new index before its
 files. Names give the south-west corner: `n50w005` is 50 N, 5 W. `main/`
 and `coast/` are separate folders so each can go on a static host with a
@@ -57,16 +63,24 @@ python -m forecast_builder OUT_DIR --run 2026-12-09T12 --hours 48
 python -m forecast_builder OUT_DIR --hours 6 --band n50w005 --coast n50w002   # quick try
 ```
 
-A full ECMWF run downloads about 540 MB, needs about 4 GB of memory, and
-takes about 2 minutes on a 4-core machine (writing about 200 MB of files).
-Only its 00 and 12 UTC runs are used: the 06 and 18 UTC runs stop at 90
-hours. The 0.1 degree files appear about 2 hours after the 0.25 degree
-ones, so a run is usually complete about 9 to 10 hours after its time.
+ECMWF publishes a whole run at once: the 0.25 degree files about 7.5
+hours after the run's time and the 0.1 degree files about 2 hours later
+(measured on the Google and Amazon copies, December 2026; both copies get
+them at the same minute). So the world files and band tiles, which are
+averaged or thinned to 0.5 degrees and coarser anyway, are built from the
+0.25 degree files as soon as they are out, and the coast squares
+(`ecmwf-coast`, their own site with their own `maps/index.json` and
+`maps/coast.json`) from the 0.1 degree files when those are. The 06 and
+18 UTC runs go to 144 hours on both grids (ECMWF's pages still said 90 in
+December 2026). The workflow wakes every 30 minutes, so each run goes out
+within about an hour of ECMWF publishing it.
 
 Where each model comes from:
 
-- ECMWF: the Google Cloud copy of ECMWF open data, 0.1 degree files with
-  a JSON `.index` per step.
+- ECMWF: the Google Cloud copy of ECMWF open data, 0.25 and 0.1 degree
+  files with a JSON `.index` per step; only the wanted fields are
+  downloaded (HTTP byte ranges, as ECMWF's own `ecmwf-opendata` package
+  does).
 - GFS: NOAA's copy on Amazon S3, 0.25 degree atmosphere and GFS-Wave
   files with a text `.idx` per step. GFS gusts are the gust at that
   moment; ECMWF's and ICON-EU's are the strongest since the previous time.
@@ -84,7 +98,12 @@ Where each model comes from:
   regular grid by the nearest point. Band tiles and coast squares hold every
   hour of the week (the index's `hours`), because the tide turns within
   hours on every day. A time that fails twice is left out with a
-  warning. Each build uses the forecast from 00 UTC that day.
+  warning. Each build starts at 00 UTC that day and goes as far as the
+  forecast reaches (10 days global and Iberia-Biscay-Ireland, 7 North-West
+  Shelf, 5 Mediterranean). Copernicus updates each forecast once a day,
+  around midday UTC; a build waits until the forecast reaches further
+  than yesterday's (or 20 UTC), so it publishes the new one, not
+  yesterday's again.
 - Rain (ECMWF and GFS): the average in mm an hour since the previous
   time, from each model's running total since the start of the run
   (`forecast_builder/rain.py`). ICON-EU and AROME files have no rain.
@@ -185,18 +204,18 @@ The tests use made-up fields, so they need no network.
 
 ## Scheduled builds and sites
 
-`.github/workflows/forecasts.yml` builds each model after its runs come
-out and publishes it to its own Cloudflare Pages site, named from one
+`.github/workflows/forecasts.yml` wakes every 30 minutes, builds each
+model whose newest run isn't online yet and publishes it to its own Cloudflare Pages site, named from one
 setting, `SITE_PREFIX`:
 
 | Site | Holds |
 | --- | --- |
 | `<prefix>-gfs-maps` | `maps/` (index, world files, band tiles): about 4,400 files |
-| `<prefix>-ecmwf-maps` | `maps/` (the 0.1 degree index, world files and band tiles): about 4,400 files |
-| `<prefix>-ecmwf-coast` | `coast/` (the 0.1 degree coast squares): about 10,800 files |
+| `<prefix>-ecmwf-maps` | `maps/` (index, world files and band tiles, from the 0.25 degree files; plus a copy of the coast site's `coast.json` for older readers): about 11,000 files |
+| `<prefix>-ecmwf-coast` | `coast/` (the 0.1 degree coast squares) and `maps/` (their index and `coast.json`): about 10,800 files |
 | `<prefix>-icon-maps` | `maps/` (index, `coast.json`) and `coast/`: about 1,230 files |
 | `<prefix>-arome-maps` | `maps/` (index, `coast.json`) and `coast/` (two files a square) |
-| `<prefix>-cmems-glo-maps` | `maps/` (index, world files, band tiles, `coast.json`) and `coast/`: about 15,000 files |
+| `<prefix>-cmems-glo-maps` | `maps/` (index, world files, band tiles, `coast.json`) and `coast/`: about 17,600 files |
 | `<prefix>-cmems-nws-maps`, `-cmems-ibi-maps`, `-cmems-med-maps` | `maps/` (index, `coast.json`) and `coast/` |
 
 Every site also has `run.json`, the model run it holds. A model whose

@@ -64,14 +64,23 @@ def world_hours(hours):
     return [h for h in hours if h % WORLD_EVERY_HOURS == 0]
 
 
-def header(spec, kind, area, hours, run_iso, created, degrees=None, credits=None):
+def header(spec, kind, area, hours, run_iso, created, degrees=None, credits=None,
+           extra_notes=()):
     note = spec.notes[kind]
     return {
         "provider": spec.providers[kind], "model": spec.model, "run": run_iso,
         "created": created, "format": FORMAT, "kind": kind, "area": area,
         "hours": hours, "credits": credits if credits is not None else spec.credits,
-        "notes": [note % degrees if kind == "world" else note],
+        "notes": [note % degrees if kind == "world" else note] + list(extra_notes),
     }
+
+
+def tail_note(tail):
+    """The note for files whose later hours come from an earlier run."""
+    if not tail:
+        return ()
+    return ("From hour %d on, the times come from the run of %s, which goes "
+            "further ahead." % (tail["fromHour"], tail["run"]),)
 
 
 def area(key, name, south, west, size):
@@ -79,7 +88,7 @@ def area(key, name, south, west, size):
             "west": west, "east": west + size}
 
 
-def world_file(spec, g, fields, degrees, hour, run_iso, created, credits=None):
+def world_file(spec, g, fields, degrees, hour, run_iso, created, credits=None, extra_notes=()):
     """One world file (one forecast time) at [degrees]."""
     layers = []
     n = int(180 / degrees) + 1
@@ -92,7 +101,7 @@ def world_file(spec, g, fields, degrees, hour, run_iso, created, credits=None):
         c = grid.coarse(fields[layer], degrees, direction=(layer == "wave_from"), step=g.step)
         layers.append((layer, units, scale, out_grid, grid.quantise(c, scale)[None]))
     h = header(spec, "world", area("world-%dd" % degrees, "World", -90, -180, 0), [hour],
-               run_iso, created, degrees, credits)
+               run_iso, created, degrees, credits, extra_notes)
     h["area"].update(north=90, east=180)
     return gzip.compress(seal.seal(pack(h, layers), seal.env_key()), 6, mtime=0)
 
@@ -126,6 +135,9 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
     wh = set(world_hours(hours)) if world else set()
     lock = threading.Lock()
     state = {"grid": None}
+    # A 06 or 18 UTC ECMWF run takes its later hours from the run before.
+    tail = source.tail_info(hours) if hasattr(source, "tail_info") else None
+    extra = tail_note(tail)
 
     def credits_now():
         return spec.credits
@@ -152,7 +164,8 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
         sizes = {}
         if hour in wh:
             for d in WORLD_DEGREES:
-                data = world_file(spec, g, fields, d, hour, run_iso, created, credits_now())
+                data = world_file(spec, g, fields, d, hour, run_iso, created, credits_now(),
+                                  extra if tail and hour >= tail["fromHour"] else ())
                 sizes[d] = write(os.path.join(main, "world", "r%d" % d, "f%03d.sfwx.gz" % hour), data)
         return t, set(fields), sizes
 
@@ -201,8 +214,9 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
         sizes = {}
         for max_h in band_versions:
             keep = [i for i in common if hours[i] <= max_h]
-            data = _gz(header(spec, "band", a, [hours[i] for i in keep], run_iso, created,
-                              credits=credits),
+            kept = [hours[i] for i in keep]
+            data = _gz(header(spec, "band", a, kept, run_iso, created, credits=credits,
+                              extra_notes=extra if tail and kept[-1] >= tail["fromHour"] else ()),
                        layers_for(south, west, BAND_DEGREES, spec.band_stride, keep))
             sizes[max_h] = write(os.path.join(main, "band", "%s.h%d.sfwx.gz" % (name, max_h)), data)
         return name, sizes
@@ -223,8 +237,9 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
         a = area("coast-" + name, "%s %g degree" % (spec.model, g.step), south, west, 1)
         sizes = {}
         for v, keep in coast_versions.items():
-            data = _gz(header(spec, "coast", a, [hours[i] for i in keep], run_iso, created,
-                              credits=credits),
+            kept = [hours[i] for i in keep]
+            data = _gz(header(spec, "coast", a, kept, run_iso, created, credits=credits,
+                              extra_notes=extra if tail and kept[-1] >= tail["fromHour"] else ()),
                        layers_for(south, west, 1, 1, keep))
             sizes[v] = write(os.path.join(coast, "coast", "%s%s.sfwx.gz" % (
                 name, "." + v if v else "")), data)
@@ -276,6 +291,8 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
         "bandTiles": sorted(n for n, _ in band_done),
         "coastFile": "coast.json" if spec.coast else None,
     }
+    if tail:
+        index["tail"] = tail
     if coast_base is not None and spec.coast:
         index["coastBase"] = coast_base
     if spec.coast:
