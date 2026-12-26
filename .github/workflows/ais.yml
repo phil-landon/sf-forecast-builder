@@ -75,6 +75,10 @@ jobs:
           tail -n 4 build.log | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
           echo "built=true" >> "$GITHUB_OUTPUT"
 
+      - name: Counts or serial numbers (temporary)
+        if: always() && github.event_name == 'pull_request' && contains(matrix.source, 'worldbank')
+        run: python check_counts.py "${{ matrix.source }}"
+
       # Pull requests: keep the English Channel files for a few days, to
       # look at.
       - name: Keep the check's files
