@@ -227,6 +227,7 @@ setting, `SITE_PREFIX`:
 | `<prefix>-cmems-glo-maps` | `maps/` (index, world files, band tiles, `coast.json`) and `coast/`: about 17,600 files |
 | `<prefix>-cmems-nws-maps`, `-cmems-ibi-maps`, `-cmems-med-maps` | `maps/` (index, `coast.json`) and `coast/` |
 | `<prefix>-wind-history` | ten years of recorded wind, not a forecast, built once a year: about 6,400 files ([docs/HISTORY.md](docs/HISTORY.md)); it has no `run.json` |
+| `<prefix>-wind-history-fine` | the same record in finer detail for passages of a few days, built with it: about 12,000 files |
 
 Every forecast site also has `run.json`, the model run it holds. A model whose
 newest run is already online is skipped; a model that fails is not
