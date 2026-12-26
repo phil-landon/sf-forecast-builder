@@ -3,6 +3,7 @@
 #
 #   <prefix>-ais-emodnet    EMODnet Human Activities vessel density (Europe)
 #   <prefix>-ais-worldbank  World Bank / IMF global shipping density
+#   <prefix>-ais-leisure-emodnet  EMODnet's leisure boats only
 #
 # Each site has ais/ (index.json, world.sfais.gz, tiles/) and run.json.
 # A source that fails is not published, so its site keeps the last good
@@ -22,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       sources:
-        description: "Sources to build, e.g. emodnet (empty = both)"
+        description: "Sources to build, e.g. emodnet (empty = all)"
         required: false
   pull_request:
     paths:
@@ -45,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        source: [emodnet, worldbank]
+        source: [emodnet, worldbank, leisure-emodnet]
     env:
       SITE_PREFIX: ${{ vars.SITE_PREFIX }}
       SOURCES: ${{ inputs.sources }}
@@ -62,6 +63,8 @@ jobs:
       - name: Build
         id: build
         run: |
+          # Without this a build that fails counts as built: tee's answer is kept.
+          set -o pipefail
           if [ -n "$SOURCES" ] && [[ ",${SOURCES// /}," != *",${{ matrix.source }},"* ]]; then
             echo "${{ matrix.source }}: not in SOURCES ($SOURCES)"; echo "built=false" >> "$GITHUB_OUTPUT"; exit 0
           fi

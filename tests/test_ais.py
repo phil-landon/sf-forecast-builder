@@ -114,6 +114,13 @@ def test_pick_year_prefers_newest_complete_year():
         sources.pick_year(["readme.txt"])
 
 
+def test_pick_year_can_be_held_to_the_years_both_files_have():
+    names = ["s_2022.tif", "s_2023.tif"]
+    assert sources.pick_year(names, among={2022}) == ("s_2022.tif", 2022)
+    with pytest.raises(ValueError):
+        sources.pick_year(names, among=set())
+
+
 rasterio = pytest.importorskip("rasterio")
 
 
@@ -225,3 +232,22 @@ def test_median_cutter_ranks_the_cleaned_squares():
     # of it ranks the same.
     lane = world_clean[int((90 - 52.5) / 0.2)]
     assert lane.max() == 100 and (world_clean > 0).sum() == (lane > 0).sum()
+
+
+def test_leisure_adds_sailing_and_pleasure_boats_of_the_same_year(tmp_path):
+    from rasterio.transform import from_origin
+
+    at = from_origin(3_490_000, 3_010_000, 1000, 1000)
+    sailing, pleasure = sources.EMODNET_LEISURE_ZIPS
+    for kind, year, hours in ((sailing, 2023, 2.0), (pleasure, 2023, 3.0)):
+        _zip_tif(tmp_path, f"{kind[:-4]}_{year}.tif", np.full((20, 20), hours, "f4"), "EPSG:3035",
+                 at).rename(tmp_path / kind)
+    # Only sailing has a newer year: not used.
+    newer = _zip_tif(tmp_path, "sailing_2025.tif", np.full((20, 20), 99.0, "f4"), "EPSG:3035", at)
+    with zipfile.ZipFile(newer) as f, zipfile.ZipFile(tmp_path / sailing, "a") as z:
+        z.writestr("folder/sailing_2025.tif", f.read("folder/sailing_2025.tif"))
+    src = sources.open_leisure_emodnet(tmp_path, tmp_path)
+    assert src.key == "leisure-emodnet" and src.period == "2023"
+    index = build.build(src, tmp_path / "out")
+    assert index["hoursAtIndex"]["50"] == pytest.approx(5.0, rel=0.05)
+    assert index["credits"] == sources.CREDITS["emodnet"]

@@ -53,6 +53,7 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Build
         run: |
+          set -o pipefail  # or a build that fails counts as built
           quick=""; [ "${{ github.event_name }}" = pull_request ] && quick="--quick"
           python -m history_builder out --month ${{ matrix.month }} ${{ matrix.kind && '--fine' }} $quick | tee build.log
           tail -n 1 build.log >> "$GITHUB_STEP_SUMMARY"
@@ -91,6 +92,7 @@ jobs:
           merge-multiple: true
       - name: Index
         run: |
+          set -o pipefail
           python -m history_builder out --finish ${{ matrix.kind && '--fine' }} | tee -a "$GITHUB_STEP_SUMMARY"
           echo "$(find out -type f | wc -l) files, $(du -sh out | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish

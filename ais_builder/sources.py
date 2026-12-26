@@ -22,6 +22,14 @@ but they still don't agree: the World Bank file counts far more
 positions than one an hour (35 to 50 million in a Dover Strait square,
 where EMODnet has about 30 hours a month). So each is then ranked on its
 own into a 0-100 index (sfais.py), which is what the files hold.
+
+Leisure boats only (``leisure-emodnet``)
+    EMODnet's yearly averages for sailing vessels and for pleasure craft,
+    added together. Many small boats carry no AIS, so it shows less than
+    there is. The World Bank's "Ship Density - Leisure" is not used: read
+    in December 2026, its squares held serial numbers, not counts (45,447
+    squares with boats in the Channel, 45,447 different values, each one
+    or two more than its neighbour).
 """
 
 from __future__ import annotations
@@ -33,7 +41,7 @@ import shutil
 import time
 import urllib.request
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -59,6 +67,12 @@ WORLDBANK_STEP = 0.005  # its own grid (about 550 m), kept
 # June). Used only when no newer complete year exists.
 EMODNET_SHORT_YEARS = {2024}
 
+# Leisure boats: EMODnet's ship types 4 (sailing) and 5 (pleasure craft).
+EMODNET_LEISURE_ZIPS = (
+    "EMODnet_HA_Vessel_Density_04Avg.zip",
+    "EMODnet_HA_Vessel_Density_05Avg.zip",
+)
+
 KM_PER_DEGREE = 111.32
 
 CREDITS = {
@@ -72,6 +86,8 @@ CREDITS = {
         "2020), CC BY 4.0. Cut down and coarsened."
     ],
 }
+
+CREDITS["leisure-emodnet"] = CREDITS["emodnet"]
 
 LICENCE = "https://creativecommons.org/licenses/by/4.0/"
 
@@ -97,10 +113,10 @@ def download(url: str, dest: Path, tries: int = 4) -> Path:
     return dest
 
 
-def emodnet_zip_url() -> str:
-    """The yearly averages zip, found in the record's list of attachments
-    (the fixed name if the list can't be read)."""
-    if os.environ.get("EMODNET_URL"):
+def emodnet_zip_url(name: str = EMODNET_ZIP) -> str:
+    """A yearly averages zip, found in the record's list of attachments
+    (the fixed address if the list can't be read)."""
+    if name == EMODNET_ZIP and os.environ.get("EMODNET_URL"):
         return os.environ["EMODNET_URL"]
     try:
         req = urllib.request.Request(
@@ -110,21 +126,22 @@ def emodnet_zip_url() -> str:
             items = json.load(r)
         for item in items:
             url = item.get("url", "")
-            if url.endswith(EMODNET_ZIP):
+            if url.endswith("/" + name):
                 return url
     except (OSError, ValueError) as e:
         print(f"EMODnet attachment list not read ({e}); using the usual name")
-    return f"{EMODNET_API}/{EMODNET_ZIP}"
+    return f"{EMODNET_API}/{name}"
 
 
-def pick_year(names: list[str]) -> tuple[str, int]:
-    """The GeoTIFF of the newest complete year among ``names``."""
+def pick_year(names: list[str], among: set[int] | None = None) -> tuple[str, int]:
+    """The GeoTIFF of the newest complete year among ``names`` (only the
+    years ``among``, when given)."""
     years = {}
     for n in names:
         if not n.lower().endswith((".tif", ".tiff")):
             continue
         found = [int(y) for y in re.findall(r"(20\d\d)", Path(n).name)]
-        if found:
+        if found and (among is None or max(found) in among):
             years[n] = max(found)
     if not years:
         raise ValueError(f"no yearly GeoTIFF in {names[:20]}")
@@ -142,6 +159,7 @@ class Source:
     counts: bool  # True: World Bank position counts; False: hours/km2/month
     step: float = STEP  # the fine grid, in degrees (the source's own)
     median: bool = False  # clean lone squares before ranking (grid.median_filter)
+    also: list[str] = field(default_factory=list)  # rasters added to ``path``
 
     @property
     def header(self) -> dict:
@@ -164,15 +182,21 @@ class Source:
 
     def band(self, north: int) -> np.ndarray:
         """Hours per km2 per month on the ``step`` grid, a tile's height
-        of rows from ``north``, all the way round from 180 W. Outside the
-        data: 0."""
+        of rows from ``north``, all the way round from 180 W, ``path`` and
+        ``also`` added up. Outside the data: 0."""
+        out = self._read(self.path, north)
+        for more in self.also:
+            out += self._read(more, north)
+        return out
+
+    def _read(self, path: str, north: int) -> np.ndarray:
         import rasterio
         from rasterio.transform import from_origin
         from rasterio.warp import Resampling, reproject
 
         cells, cols = round(TILE_DEG / self.step), round(360 / self.step)
         out = np.full((cells, cols), np.nan, dtype="f4")
-        with rasterio.open(self.path) as src:
+        with rasterio.open(path) as src:
             reproject(
                 source=rasterio.band(src, 1),
                 destination=out,
@@ -219,6 +243,32 @@ def open_worldbank(work: Path, local: Path | None = None) -> Source:
     return src
 
 
+def _zip_names(z: Path) -> list[str]:
+    with zipfile.ZipFile(z) as f:
+        return f.namelist()
+
+
+def open_leisure_emodnet(work: Path, local: Path | None = None) -> Source:
+    """Sailing vessels and pleasure craft added up, for the newest complete
+    year that both have. ``local``: a folder with both zips."""
+    zips = [local / n if local else download(emodnet_zip_url(n), work / n)
+            for n in EMODNET_LEISURE_ZIPS]
+    names = [_zip_names(z) for z in zips]
+    for z, n in zip(zips, names):
+        print(f"{z.name} holds {len(n)} files: {n[:12]}")
+    years = []
+    for listed in names:
+        tifs = [n for n in listed if n.lower().endswith((".tif", ".tiff"))]
+        years.append({max(int(y) for y in found) for n in tifs
+                      if (found := re.findall(r"(20\d\d)", Path(n).name))})
+    picked = [pick_year(n, among=set.intersection(*years)) for n in names]
+    print(f"EMODnet leisure: using {picked}")
+    paths = [f"/vsizip/{z}/{n}" for z, (n, _) in zip(zips, picked)]
+    for p in paths:
+        describe(p)
+    return Source("leisure-emodnet", paths[0], str(picked[0][1]), counts=False, also=paths[1:])
+
+
 # Places to print raw values at, to check a source's units and its land
 # and missing-data values: (name, lat, lon).
 PROBES = [
@@ -247,5 +297,9 @@ def describe(path: str) -> None:
                 print(f"  {name}: {vals.ravel().tolist()}")
 
 
-OPENERS = {"emodnet": open_emodnet, "worldbank": open_worldbank}
+OPENERS = {
+    "emodnet": open_emodnet,
+    "worldbank": open_worldbank,
+    "leisure-emodnet": open_leisure_emodnet,
+}
 
