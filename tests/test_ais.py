@@ -121,24 +121,6 @@ def test_pick_year_can_be_held_to_the_years_both_files_have():
         sources.pick_year(names, among=set())
 
 
-def test_leisure_files_are_found_by_name():
-    record = {"Resources": [
-        {"name": "Ship Density - Leisure", "distribution": {"x": 1},
-         "url": "https://example.invalid/a/leisure_boats.zip?v=1"},
-        {"name": "Ship Density - Global", "url": "https://example.invalid/a/all.zip"},
-        {"name": "Leisure notes", "url": "https://example.invalid/a/notes.pdf"},
-    ]}
-    links = sources.file_links(record)
-    assert sorted(u for _, u in links) == [
-        "https://example.invalid/a/all.zip", "https://example.invalid/a/leisure_boats.zip?v=1"]
-    assert sources.pick_link(links, sources.WORLDBANK_LEISURE).endswith("leisure_boats.zip?v=1")
-    # None, or more than one: stops, and lists what there is.
-    with pytest.raises(ValueError, match="all.zip"):
-        sources.pick_link(links, (("sailing",),))
-    with pytest.raises(ValueError, match="2 files"):
-        sources.pick_link(links, (("ship",),))
-
-
 rasterio = pytest.importorskip("rasterio")
 
 
@@ -256,12 +238,13 @@ def test_leisure_adds_sailing_and_pleasure_boats_of_the_same_year(tmp_path):
     from rasterio.transform import from_origin
 
     at = from_origin(3_490_000, 3_010_000, 1000, 1000)
-    for kind, year, hours in (("sailing", 2023, 2.0), ("pleasure", 2023, 3.0)):
-        _zip_tif(tmp_path, f"{kind}_{year}.tif", np.full((20, 20), hours, "f4"), "EPSG:3035",
-                 at).rename(tmp_path / f"{kind}.zip")
+    sailing, pleasure = sources.EMODNET_LEISURE_ZIPS
+    for kind, year, hours in ((sailing, 2023, 2.0), (pleasure, 2023, 3.0)):
+        _zip_tif(tmp_path, f"{kind[:-4]}_{year}.tif", np.full((20, 20), hours, "f4"), "EPSG:3035",
+                 at).rename(tmp_path / kind)
     # Only sailing has a newer year: not used.
     newer = _zip_tif(tmp_path, "sailing_2025.tif", np.full((20, 20), 99.0, "f4"), "EPSG:3035", at)
-    with zipfile.ZipFile(newer) as f, zipfile.ZipFile(tmp_path / "sailing.zip", "a") as z:
+    with zipfile.ZipFile(newer) as f, zipfile.ZipFile(tmp_path / sailing, "a") as z:
         z.writestr("folder/sailing_2025.tif", f.read("folder/sailing_2025.tif"))
     src = sources.open_leisure_emodnet(tmp_path, tmp_path)
     assert src.key == "leisure-emodnet" and src.period == "2023"

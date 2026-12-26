@@ -27,8 +27,7 @@ Leisure boats only (``leisure-emodnet``, ``leisure-worldbank``)
     The same two makers' maps of leisure boats: EMODnet's yearly averages
     for sailing vessels and for pleasure craft, added together, and the
     World Bank's "Ship Density - Leisure". Many small boats carry no AIS,
-    so these show less than there is. Their file names are looked up in
-    each record's own list of files, and printed.
+    so these show less than there is.
 """
 
 from __future__ import annotations
@@ -66,17 +65,15 @@ WORLDBANK_STEP = 0.005  # its own grid (about 550 m), kept
 # June). Used only when no newer complete year exists.
 EMODNET_SHORT_YEARS = {2024}
 
-# The leisure maps are found by name in each record's list of files.
-WORLDBANK_FILES = (
-    "https://datacatalogapi.worldbank.org/ddhxext/DatasetView"
-    "?dataset_unique_id=0037580"
+# Leisure boats: EMODnet's ship types 4 (sailing) and 5 (pleasure craft).
+EMODNET_LEISURE_ZIPS = (
+    "EMODnet_HA_Vessel_Density_04Avg.zip",
+    "EMODnet_HA_Vessel_Density_05Avg.zip",
 )
-# What each file's name has to hold (any one of the words in each group).
-EMODNET_LEISURE = {
-    "sailing": (("sailing",), ("avg", "average", "year")),
-    "pleasure": (("pleasure",), ("avg", "average", "year")),
-}
-WORLDBANK_LEISURE = (("leisure",),)
+WORLDBANK_LEISURE_URL = (
+    "https://datacatalogfiles.worldbank.org/ddh-published/0037580/DR0045401/"
+    "ShipDensity_Leisure.zip"
+)
 
 KM_PER_DEGREE = 111.32
 
@@ -119,10 +116,10 @@ def download(url: str, dest: Path, tries: int = 4) -> Path:
     return dest
 
 
-def emodnet_zip_url() -> str:
-    """The yearly averages zip, found in the record's list of attachments
-    (the fixed name if the list can't be read)."""
-    if os.environ.get("EMODNET_URL"):
+def emodnet_zip_url(name: str = EMODNET_ZIP) -> str:
+    """A yearly averages zip, found in the record's list of attachments
+    (the fixed address if the list can't be read)."""
+    if name == EMODNET_ZIP and os.environ.get("EMODNET_URL"):
         return os.environ["EMODNET_URL"]
     try:
         req = urllib.request.Request(
@@ -132,46 +129,11 @@ def emodnet_zip_url() -> str:
             items = json.load(r)
         for item in items:
             url = item.get("url", "")
-            if url.endswith(EMODNET_ZIP):
+            if url.endswith("/" + name):
                 return url
     except (OSError, ValueError) as e:
         print(f"EMODnet attachment list not read ({e}); using the usual name")
-    return f"{EMODNET_API}/{EMODNET_ZIP}"
-
-
-def read_json(url: str):
-    req = urllib.request.Request(
-        url, headers={"Accept": "application/json", "User-Agent": "ais-builder"}
-    )
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)
-
-
-def file_links(found) -> list[tuple[str, str]]:
-    """Every (words, address) of a zip or GeoTIFF anywhere in a record's
-    JSON. The words are the text beside the address (a resource's name, say)
-    and the address's own file name, in small letters."""
-    out = []
-    if isinstance(found, dict):
-        texts = [v for v in found.values() if isinstance(v, str)]
-        for v in texts:
-            name = v.split("?")[0].rsplit("/", 1)[-1]
-            if v.startswith("https://") and name.lower().endswith((".zip", ".tif", ".tiff")):
-                beside = [t for t in texts if len(t) < 200 and not t.startswith("http")]
-                out.append((" ".join([*beside, name]).lower(), v))
-    values = found.values() if isinstance(found, dict) else found if isinstance(found, list) else []
-    for v in values:
-        out += file_links(v)
-    return out
-
-
-def pick_link(links: list[tuple[str, str]], groups) -> str:
-    """The one address whose words hold a word of each group."""
-    hits = sorted({u for words, u in links if all(any(w in words for w in g) for g in groups)})
-    if len(hits) != 1:
-        listed = "\n".join(f"  {u}" for u in sorted({u for _, u in links}))
-        raise ValueError(f"{len(hits)} files match {groups}: {hits}\nof these:\n{listed}")
-    return hits[0]
+    return f"{EMODNET_API}/{name}"
 
 
 def pick_year(names: list[str], among: set[int] | None = None) -> tuple[str, int]:
@@ -291,13 +253,9 @@ def _zip_names(z: Path) -> list[str]:
 
 def open_leisure_emodnet(work: Path, local: Path | None = None) -> Source:
     """Sailing vessels and pleasure craft added up, for the newest complete
-    year that both have. ``local``: a folder with ``sailing.zip`` and
-    ``pleasure.zip``."""
-    if local:
-        zips = [local / f"{k}.zip" for k in EMODNET_LEISURE]
-    else:
-        links = file_links(read_json(EMODNET_API))
-        zips = [download(pick_link(links, g), work / f"{k}.zip") for k, g in EMODNET_LEISURE.items()]
+    year that both have. ``local``: a folder with both zips."""
+    zips = [local / n if local else download(emodnet_zip_url(n), work / n)
+            for n in EMODNET_LEISURE_ZIPS]
     names = [_zip_names(z) for z in zips]
     for z, n in zip(zips, names):
         print(f"{z.name} holds {len(n)} files: {n[:12]}")
@@ -315,8 +273,7 @@ def open_leisure_emodnet(work: Path, local: Path | None = None) -> Source:
 
 
 def open_leisure_worldbank(work: Path, local: Path | None = None) -> Source:
-    z = local or download(pick_link(file_links(read_json(WORLDBANK_FILES)), WORLDBANK_LEISURE),
-                          work / "leisure.zip")
+    z = local or download(WORLDBANK_LEISURE_URL, work / "ShipDensity_Leisure.zip")
     names = [n for n in _zip_names(z) if n.lower().endswith((".tif", ".tiff"))]
     print(f"World Bank leisure zip holds {names}")
     if not names:

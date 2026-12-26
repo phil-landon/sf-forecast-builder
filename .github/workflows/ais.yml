@@ -64,6 +64,8 @@ jobs:
       - name: Build
         id: build
         run: |
+          # Without this a build that fails counts as built: tee's answer is kept.
+          set -o pipefail
           if [ -n "$SOURCES" ] && [[ ",${SOURCES// /}," != *",${{ matrix.source }},"* ]]; then
             echo "${{ matrix.source }}: not in SOURCES ($SOURCES)"; echo "built=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
