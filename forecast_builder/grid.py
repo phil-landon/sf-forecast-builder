@@ -189,13 +189,13 @@ def square_name(south, west):
 
 
 def band_tiles(sea, degrees=5, step=STEP):
-    """(name, south, west) of every [degrees] tile with some sea, on a
-    global [step] degree grid."""
+    """(name, south, west) of every [degrees] tile with some sea (of
+    every tile when [sea] is None), on a global [step] degree grid."""
     n = int(round(degrees / step))
     for south in range(-90, 90, degrees):
         for west in range(-180, 180, degrees):
             r0, c0 = _rc(south, west, step)
-            if sea[r0:r0 + n + 1, c0:c0 + n + 1].any():
+            if sea is None or sea[r0:r0 + n + 1, c0:c0 + n + 1].any():
                 yield square_name(south, west), south, west
 
 

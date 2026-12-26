@@ -7,6 +7,7 @@ of file it gets and on what grid:
 | --- | --- | --- | --- | --- |
 | ECMWF (from its 0.25 degree files) | 1 and 2 degrees | 0.5 degrees | none | 360 |
 | ECMWF coast (from its 0.1 degree files) | none | none | 0.1 degrees | 168 |
+| ECMWF weather (from its 0.25 degree files and ensemble) | none | 0.25 degrees, land too | none | 120 |
 | GFS | 1 and 2 degrees | 0.5 degrees | none | 360 |
 | ICON-EU | none | none | 0.0625 degrees (about 7 km) | 120 |
 | AROME | none | none | 0.025 degrees (about 2.5 km) | 48 |
@@ -36,7 +37,7 @@ to their area, so every model's squares have the same names.
 
 import os
 
-from . import cmems, ecmwf, grid
+from . import cmems, ecmwf, grid, weather
 from .rain import previous_hour, rain_rate  # noqa: F401  (used by the model sources)
 
 GFS_CREDITS = [
@@ -74,7 +75,7 @@ class Spec:
     def __init__(self, key, model, provider, layers, credits, notes, max_hours,
                  world=False, band_stride=None, coast=None, hourly=False,
                  index_names=("index.json",), every_hour=False, coast_max_hours=None,
-                 providers=None):
+                 providers=None, every_three=False, band_land=False, band_versions=None):
         self.key, self.model, self.provider = key, model, provider
         self.layers, self.credits, self.notes = layers, credits, notes
         self.max_hours, self.world, self.band_stride = max_hours, world, band_stride
@@ -82,6 +83,12 @@ class Spec:
         # Every hour in every band tile and coast square (one version),
         # instead of the common times plus an hourly ".s1" version.
         self.every_hour = every_hour
+        # Every 3 hours all the way, instead of 6-hourly after 48.
+        self.every_three = every_three
+        # Band tiles of land as well as sea.
+        self.band_land = band_land
+        # The lengths of band tile to make (None: the usual ones).
+        self.band_versions = band_versions
         # Coast squares stop here when they stop before the rest.
         self.coast_max_hours = coast_max_hours or max_hours
         # Each kind of file names its own provider, so a reader can tell
@@ -100,12 +107,14 @@ class Spec:
         m = min(max_hours or self.max_hours, self.max_hours)
         if self.hourly or self.every_hour:
             return list(range(0, m + 1))
+        if self.every_three:
+            return list(range(0, m + 1, 3))
         return forecast_hours(m)
 
     def common(self, hours):
         """The hours every model's files have (3-hourly, then 6-hourly);
-        all of them for models with [every_hour]."""
-        if self.every_hour:
+        all of them for models with [every_hour] or [every_three]."""
+        if self.every_hour or self.every_three:
             return list(hours)
         keep = set(forecast_hours(self.max_hours))
         return [h for h in hours if h in keep]
@@ -134,6 +143,17 @@ ECMWF = Spec(
 ECMWF_COAST = Spec(
     "ecmwf-coast", "ECMWF", "ecmwf-0p1", ECMWF_LAYERS, ecmwf.CREDITS, ECMWF_NOTES,
     168, coast="mask", providers={"coast": "ecmwf-coast"},
+)
+
+# The everyday weather (weather.py), on a site of its own: one length of
+# band tile, at the full 0.25 degrees, for land as well as sea.
+ECMWF_WEATHER = Spec(
+    "ecmwf-weather", "ECMWF", "ecmwf-weather", weather.LAYERS, weather.CREDITS,
+    {"band": "ECMWF IFS at 0.25 degrees (about 28 km), every 3 hours for 5 days. The "
+             "chance of rain is the share of ECMWF's 50 ensemble forecasts with at least "
+             "%g mm. Hills, valleys and sea breezes are smoothed out." % weather.WET_MM},
+    weather.MAX_HOURS, band_stride=1, every_three=True, band_land=True,
+    band_versions=(weather.MAX_HOURS,),
 )
 
 # Which of ECMWF's files each ECMWF spec reads.
@@ -195,7 +215,7 @@ CMEMS_MED = _currents("cmems-med", {
     "coast": "Copernicus Marine Mediterranean forecast (about 4 km) at 0.04 degrees. "
              + CURRENT_NOTE})
 
-SPECS = {s.key: s for s in (ECMWF, ECMWF_COAST, GFS, ICON_EU, AROME,
+SPECS = {s.key: s for s in (ECMWF, ECMWF_COAST, ECMWF_WEATHER, GFS, ICON_EU, AROME,
                             CMEMS_GLO, CMEMS_NWS, CMEMS_IBI, CMEMS_MED)}
 
 COAST_LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "coast_squares.txt")

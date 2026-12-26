@@ -5,6 +5,9 @@
 #                         degree files (maps/)
 #   <prefix>-ecmwf-coast  ECMWF 0.1 degree coast squares (coast/, with
 #                         maps/coast.json and maps/index.json)
+#   <prefix>-ecmwf-weather-maps  temperature, cloud, rain and chance of
+#                         rain, land and sea, from ECMWF's 0.25 degree
+#                         files and ensemble (maps/)
 #   <prefix>-icon-maps    ICON-EU coast squares (maps/ and coast/)
 #   <prefix>-arome-maps   AROME coast squares (maps/ and coast/)
 #   <prefix>-cmems-glo-maps  Copernicus Marine global currents (world
@@ -71,7 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [gfs, ecmwf, ecmwf-coast, icon, arome, cmems-glo, cmems-nws, cmems-ibi, cmems-med]
+        model: [gfs, ecmwf, ecmwf-coast, ecmwf-weather, icon, arome, cmems-glo, cmems-nws, cmems-ibi, cmems-med]
     env:
       SITE_PREFIX: ${{ vars.SITE_PREFIX }}
       RUN: ${{ inputs.run }}
