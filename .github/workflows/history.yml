@@ -1,0 +1,99 @@
+# Builds and publishes ten years of recorded wind (ERA5) as one site,
+#
+#   <prefix>-wind-history   index.json, map/ and winds/ (docs/HISTORY.md)
+#
+# once a year, or by hand. Each month is built on its own machine, then
+# they are put together and published at once; if any month fails, nothing
+# is published and the site keeps the last good build. Settings as for the
+# Forecasts workflow: secrets CLOUDFLARE_API_TOKEN and
+# CLOUDFLARE_ACCOUNT_ID, variable SITE_PREFIX, and SEAL_KEY. Without them
+# everything is built and nothing is published. The site is created on its
+# first publish. No account is needed to read ERA5.
+
+name: Wind history
+
+on:
+  schedule:
+    # 10 July: the final record runs about three months behind, and the
+    # January to March files want the new year's first three months.
+    - cron: "20 2 10 7 *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "history_builder/**"
+      - ".github/workflows/history.yml"
+
+concurrency:
+  group: history-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  month:
+    name: Month ${{ matrix.month }}
+    if: github.event_name != 'schedule' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        # Pull requests try one month, one year and one tile.
+        month: ${{ fromJSON(github.event_name == 'pull_request' && '[2]' || '[1,2,3,4,5,6,7,8,9,10,11,12]') }}
+    env:
+      SEAL_KEY: ${{ secrets.SEAL_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Build
+        run: |
+          quick=""; [ "${{ github.event_name }}" = pull_request ] && quick="--quick"
+          python -m history_builder out --month ${{ matrix.month }} $quick | tee build.log
+          tail -n 1 build.log >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: month-${{ matrix.month }}
+          path: out
+          retention-days: 3
+          compression-level: 0
+
+  publish:
+    needs: month
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SITE_PREFIX: ${{ vars.SITE_PREFIX }}
+      SEAL_KEY: ${{ secrets.SEAL_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: month-*
+          path: out
+          merge-multiple: true
+      - name: Index
+        run: |
+          python -m history_builder out --finish | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$(find out -type f | wc -l) files, $(du -sh out | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Publish
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$SITE_PREFIX" ]; then
+            echo "::warning::Publishing not set up (see the top of this file): built, not published."; exit 0
+          fi
+          cp packs/site/_headers out/_headers
+          site="$SITE_PREFIX-wind-history"
+          npx --yes wrangler@4 pages project create "$site" --production-branch=main || true
+          npx --yes wrangler@4 pages deploy out --project-name="$site" --branch=main --commit-dirty=true
+          echo "### Published https://$site.pages.dev/index.json" >> "$GITHUB_STEP_SUMMARY"

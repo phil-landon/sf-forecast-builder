@@ -217,8 +217,9 @@ setting, `SITE_PREFIX`:
 | `<prefix>-arome-maps` | `maps/` (index, `coast.json`) and `coast/` (two files a square) |
 | `<prefix>-cmems-glo-maps` | `maps/` (index, world files, band tiles, `coast.json`) and `coast/`: about 17,600 files |
 | `<prefix>-cmems-nws-maps`, `-cmems-ibi-maps`, `-cmems-med-maps` | `maps/` (index, `coast.json`) and `coast/` |
+| `<prefix>-wind-history` | ten years of recorded wind, not a forecast, built once a year: about 6,400 files ([docs/HISTORY.md](docs/HISTORY.md)); it has no `run.json` |
 
-Every site also has `run.json`, the model run it holds. A model whose
+Every forecast site also has `run.json`, the model run it holds. A model whose
 newest run is already online is skipped; a model that fails is not
 published, so its site keeps the last good run. `scripts/build_model.sh`
 does one model, and `scripts/build_currents.sh` one Copernicus forecast;
@@ -259,6 +260,9 @@ Every file carries its model's credit line in its header: ECMWF (CC BY
 carry "Generated using E.U. Copernicus Marine Service
 Information" (Copernicus Marine Service licence: free, including
 commercial use, with credit).
+
+The wind history files contain modified Copernicus Climate Change Service
+information (ERA5, CC BY 4.0); see docs/HISTORY.md.
 
 The ECMWF files contain ECMWF open data, licensed under CC BY 4.0. Copyright European
 Centre for Medium-Range Weather Forecasts (ECMWF). ECMWF accepts no

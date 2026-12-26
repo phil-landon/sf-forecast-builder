@@ -1,0 +1,63 @@
+# Wind history files
+
+`python -m history_builder` cuts ten whole years of recorded wind (the
+ERA5 reanalysis, 6-hourly, read from the public copy on Google Cloud) into
+small [SFWX](FORMAT.md) files. They are a record, never a forecast, and
+every file says so in its notes.
+
+| File | What | Size (December, measured) |
+| --- | --- | --- |
+| `map/<MM>.sfwx.gz` | one month, whole world at 1 degree | 570 KB |
+| `map/year.sfwx.gz` | the middle wind speed of each month, whole world at 1 degree | |
+| `winds/<MM>-<half>/<tile>.sfwx.gz` | every 6-hourly wind of half a month, each year apart, 15 x 15 degree tiles at 1.5 degrees | 94 KB on average, 265 tiles |
+| `index.json` | the years, parts, tiles and credits; written last | |
+
+About 6,400 files and 600 MB in all.
+
+## Month files
+
+`kind` is `map`; `month` and `years` are in the header. One value per
+point (`hours` is `[0]`). Points on land more than one step from the sea
+have no data.
+
+| Layer | Meaning | Units |
+| --- | --- | --- |
+| `speed_mean`, `speed_p10`, `speed_p50`, `speed_p90` | average speed; the speed that 10, 50 and 90 % of the times stay under | m/s |
+| `share_n`, `share_ne` ... `share_nw` | share of the time the wind comes from that direction | % |
+| `speed_n` ... `speed_nw` | average speed when it does (no data: never) | m/s |
+| `calm` | share under 1.5 m/s, which has no direction; with the eight shares it makes 100 % | % |
+| `strong`, `gale` | share of force 6 and over (10.8 m/s), and of force 8 and over (17.2 m/s) | % |
+
+`map/year.sfwx.gz` has one layer, `speed_p50`; its `hours` 0 to 11 are
+January to December.
+
+## Half-month tiles
+
+`kind` is `winds`. A part such as `01-2` starts on the day in `start`
+(`01-16`) and runs to the first time of the next part, so parts meet.
+`hours` count from the start. Each year has its own two layers,
+`wind_u_2016` and `wind_v_2016`, as in the forecast files. 29 February is
+left out. January to March also hold the year after the last whole one,
+so a passage that leaves in December of any year can run on into the next.
+
+## What to watch
+
+ERA5's grid is about 31 km, and it tends to read low in gales and near
+coasts and mountains. The final record runs about three months behind.
+
+## Running it
+
+```
+python -m history_builder OUT --month 1    # each month, about 3 minutes
+python -m history_builder OUT --finish     # the index, once all 12 are there
+python -m history_builder OUT --month 2 --quick    # one year, one tile
+```
+
+`.github/workflows/history.yml` does it once a year (10 July) or by hand,
+and publishes `<prefix>-wind-history`.
+
+## Credit
+
+Contains modified Copernicus Climate Change Service information (ERA5
+hourly data on single levels, CC BY 4.0). Neither the European Commission
+nor ECMWF is responsible for any use that may be made of it.
