@@ -51,12 +51,16 @@ WORLD_LAYERS = {"wind_u": 0.5, "wind_v": 0.5, "wave_height": 0.2, "wave_from": 1
 # Sea-only layers: points that straddle the coast take the open sea next
 # to them, so the shore doesn't read calm.
 SEA_LAYERS = ("wave_height", "wave_period", "current_u", "current_v")
+# Layers with nothing before this hour: they look back over time.
+FIRST_HOUR = {"gust": 1, "rain": 1, "snow": 1, "rain_chance": 1, "rain_chance_day": 24}
 # The ECMWF providers, as before (the app reads them).
 PROVIDERS = models.ECMWF.providers
 
 
 def band_versions_for(spec):
     """The band tile versions [spec]'s model gets: those up to its end."""
+    if spec.band_versions:
+        return tuple(spec.band_versions)
     return tuple(v for v in BAND_VERSIONS if v <= spec.max_hours)
 
 
@@ -187,7 +191,7 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
     hours = hours[:last + 1]
     for layer in cubes:
         cubes[layer] = cubes[layer][:last + 1]
-        if got[layer] < len(hours) - (1 if layer in ("gust", "rain") else 0):
+        if got[layer] < len(hours) - sum(h < FIRST_HOUR.get(layer, 0) for h in hours):
             log("  %s: %d of %d forecast times missing" % (layer, len(hours) - got[layer], len(hours)))
     log("%s: downloaded and decoded %d forecast times in %.0f s on %r" % (
         spec.model, len(hours), time.time() - t0, g))
@@ -246,10 +250,11 @@ def build(out_dir, source, run, hours, only_band=None, only_coast=None,
         return name, sizes
 
     band_todo, coast_todo = [], []
-    if spec.band_stride or spec.coast == "mask":
+    if (spec.band_stride and not spec.band_land) or spec.coast == "mask":
         sea = source.sea()
     if spec.band_stride:
-        band_todo = [t for t in grid.band_tiles(sea, BAND_DEGREES, g.step)
+        band_todo = [t for t in grid.band_tiles(
+                         None if spec.band_land else sea, BAND_DEGREES, g.step)
                      if not only_band or t[0] in only_band]
     if spec.coast == "mask":
         coast_todo = list(grid.coast_squares(sea))

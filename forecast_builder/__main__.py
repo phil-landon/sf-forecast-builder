@@ -24,6 +24,9 @@ def source_for(key, run):
         return cmems.Source(key, run)
     if key in models.ECMWF_RESOLUTION:
         return ecmwf.Source(run, models.ECMWF_RESOLUTION[key])
+    if key == "ecmwf-weather":
+        from . import weather
+        return weather.Source(run)
     if key == "gfs":
         from . import gfs
         return gfs.Source(run)
@@ -40,6 +43,9 @@ def latest_run(key, last_hour):
         return cmems.latest_run(last_hour, key=key)
     if key in models.ECMWF_RESOLUTION:
         return ecmwf.latest_run(last_hour, resolution=models.ECMWF_RESOLUTION[key])
+    if key == "ecmwf-weather":
+        from . import weather
+        return weather.latest_run(last_hour)
     if key == "gfs":
         from . import gfs
         return gfs.latest_run(last_hour)

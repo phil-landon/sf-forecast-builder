@@ -18,6 +18,7 @@ on real runs (9 and 10 December 2026):
 | --- | --- | --- | --- | --- | --- |
 | ECMWF IFS (`--model ecmwf`, from its 0.25 degree files) | about 130 / 40 KB a time (with rain) | 2,186 tiles, 17 KB (`h168`), 8 KB (`h48`) | none | 15 days, four runs a day | about 2 min for 7 days; longer for 15 |
 | ECMWF IFS coast (`--model ecmwf-coast`, from its 0.1 degree files) | none | none | 10,814 at 0.1 degrees (about 9 km), 13 KB, to 7 days | 7 days, four runs a day | about 2 min |
+| ECMWF everyday weather (`ecmwf-weather`, from its 0.25 degree files and ensemble) | none | all 2,592 tiles, land too, at 0.25 degrees (about 28 km), every 3 hours, 44 KB (`h120`) | none | 5 days, four runs a day | about 1.5 min |
 | NOAA GFS (`gfs`) | 108 / 34 KB a time (with rain) | 2,161 tiles, 16 KB / 8 KB | none | 15 days | under 1 min for 7 days; longer for 15 |
 | DWD ICON-EU (`icon`) | none | none | 1,228 at 0.0625 degrees (about 7 km), 16 KB; wind and gusts only | 5 days | under 1 min |
 | Copernicus Marine global currents (`cmems-glo`) | 1 and 2 degrees | 0.5 degrees | 1/12 degree (about 9 km); every hour, band tiles too | 10 days | about 15 min |
@@ -107,6 +108,14 @@ Where each model comes from:
 - Rain (ECMWF and GFS): the average in mm an hour since the previous
   time, from each model's running total since the start of the run
   (`forecast_builder/rain.py`). ICON-EU and AROME files have no rain.
+- Everyday weather (`forecast_builder/weather.py`, on its own site): temperature,
+  cloud, rain and snow from ECMWF's main forecast, and the chance of rain from
+  its ensemble, the same forecast run 50 times from slightly different
+  starts. The chance is the share of the 50 with at least 0.2 mm, in the 3
+  hours before each time and in the 24 hours before it (counted member by
+  member, as the 24 hour chance can't be worked out from the 3 hour ones).
+  If any member is missing the chance is left out, not guessed. Reading the
+  50 members takes about 1 GB of memory and downloads about 650 MB.
 - ICON-EU: DWD's open data server (or the Source Cooperative archive),
   moved from the model's triangles to a regular grid (shared with
   `packs/build_forecast_pack.py`).

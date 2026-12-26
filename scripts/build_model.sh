@@ -13,7 +13,7 @@
 #
 #   scripts/build_model.sh MODEL [--quick]
 #
-# MODEL is gfs, ecmwf, ecmwf-coast, icon or arome. --quick makes a few hours and a
+# MODEL is gfs, ecmwf, ecmwf-coast, ecmwf-weather, icon or arome. --quick makes a few hours and a
 # couple of tiles, to check the tools work (pull requests).
 # Env: SITE_PREFIX (to skip a run already online),
 # RUN (a run to build instead of the newest), MODELS (comma list of models
@@ -25,6 +25,7 @@ set -euo pipefail
 site="$1"; quick="${2:-}"
 case "$site" in
   gfs) model=gfs ;; ecmwf) model=ecmwf ;; ecmwf-coast) model=ecmwf-coast ;;
+  ecmwf-weather) model=ecmwf-weather ;;
   icon) model=icon-eu ;; arome) model=arome ;;
   *) echo "unknown model $site" >&2; exit 2 ;;
 esac

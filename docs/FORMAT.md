@@ -54,6 +54,19 @@ layers, and nothing else.
 | `current_v` | ocean surface current towards the north (as `current_u`) | m/s | 0.05 | 0.1 |
 | `rain` | average rain (all precipitation, as water) since the previous time (none at hour 0), from the model's running total (ECMWF `tp`, GFS `APCP`) | mm/h | 0.1 | 0.1 |
 
+The everyday weather files (`ecmwf-weather-band`, tile `h120` only) hold these
+layers, on land as well as at sea, every 3 hours:
+
+| Name | Meaning | Units | Scale |
+| --- | --- | --- | --- |
+| `temperature` | air temperature 2 m above the ground, at that moment | degC | 0.5 |
+| `cloud` | share of the sky covered by cloud, at that moment | % | 5 |
+| `rain` | as above | mm/h | 0.1 |
+| `snow` | the part of `rain` that falls as snow, as water (none at hour 0) | mm/h | 0.1 |
+| `rain_chance` | share of ECMWF's 50 ensemble forecasts with at least 0.2 mm since the previous time (none at hour 0) | % | 5 |
+| `rain_chance_day` | the same for the 24 hours before (none before hour 24) | % | 5 |
+| `wind_u`, `wind_v` | as above | m/s | 0.5 |
+
 ## Blocks
 
 Each block holds `times x rows x cols` values. Row 0 is the south edge
@@ -97,7 +110,7 @@ coast squares have an index of their own on their own site.
 
 | Field | Meaning |
 | --- | --- |
-| `provider` | the model run's source: `ecmwf-0p25` (ECMWF world files and band tiles), `ecmwf-0p1` (ECMWF coast squares), `gfs`, `icon-eu`, `arome` or a Copernicus forecast |
+| `provider` | the model run's source: `ecmwf-0p25` (ECMWF world files and band tiles), `ecmwf-0p1` (ECMWF coast squares), `ecmwf-weather` (everyday weather), `gfs`, `icon-eu`, `arome` or a Copernicus forecast |
 | `model`, `format`, `run`, `created`, `credits` | as in the files |
 | `hours` | the forecast hours of the band tiles and coast squares (3-hourly to 48, then 6-hourly) |
 | `worldHours`, `worldDegrees` | the world files: `world/r<degrees>/f<hour>.sfwx.gz`; empty when the model has none |

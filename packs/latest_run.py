@@ -1,6 +1,6 @@
 """Print the newest complete run of a model, e.g. 2026-12-09T12.
 
-Usage: python packs/latest_run.py gfs|ecmwf|ecmwf-coast|icon-eu|arome
+Usage: python packs/latest_run.py gfs|ecmwf|ecmwf-coast|ecmwf-weather|icon-eu|arome
 ECMWF's world files and band tiles ("ecmwf") are read from its 0.25
 degree files, the coast squares ("ecmwf-coast") from the 0.1 degree ones,
 which come out about 2 hours later; each picks its own newest run. A run
@@ -23,6 +23,9 @@ def latest(model):
         from forecast_builder import ecmwf, models
         spec = models.SPECS[model]
         return ecmwf.latest_run(spec.max_hours, resolution=models.ECMWF_RESOLUTION[model])
+    if model == "ecmwf-weather":
+        from forecast_builder import weather
+        return weather.latest_run()
     import build_forecast_pack as bfp
     provider = bfp.PROVIDERS[model]()
     return provider.latest_run(provider.hours(HOURS[model])[-1])
