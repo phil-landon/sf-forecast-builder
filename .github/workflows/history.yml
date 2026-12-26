@@ -1,10 +1,11 @@
-# Builds and publishes ten years of recorded wind (ERA5) as one site,
+# Builds and publishes ten years of recorded wind (ERA5) as two sites,
 #
-#   <prefix>-wind-history   index.json, map/ and winds/ (docs/HISTORY.md)
+#   <prefix>-wind-history        index.json, map/ and winds/ (docs/HISTORY.md)
+#   <prefix>-wind-history-fine   index.json and winds/, in finer detail
 #
 # once a year, or by hand. Each month is built on its own machine, then
-# they are put together and published at once; if any month fails, nothing
-# is published and the site keeps the last good build. Settings as for the
+# each site is put together and published at once; if any month fails,
+# nothing is published and the sites keep the last good build. Settings as for the
 # Forecasts workflow: secrets CLOUDFLARE_API_TOKEN and
 # CLOUDFLARE_ACCOUNT_ID, variable SITE_PREFIX, and SEAL_KEY. Without them
 # everything is built and nothing is published. The site is created on its
@@ -32,7 +33,7 @@ permissions:
 
 jobs:
   month:
-    name: Month ${{ matrix.month }}
+    name: Month ${{ matrix.month }} ${{ matrix.kind }}
     if: github.event_name != 'schedule' || !github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -40,6 +41,7 @@ jobs:
       matrix:
         # Pull requests try one month, one year and one tile.
         month: ${{ fromJSON(github.event_name == 'pull_request' && '[2]' || '[1,2,3,4,5,6,7,8,9,10,11,12]') }}
+        kind: ["", fine]
     env:
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
     steps:
@@ -52,11 +54,11 @@ jobs:
       - name: Build
         run: |
           quick=""; [ "${{ github.event_name }}" = pull_request ] && quick="--quick"
-          python -m history_builder out --month ${{ matrix.month }} $quick | tee build.log
+          python -m history_builder out --month ${{ matrix.month }} ${{ matrix.kind && '--fine' }} $quick | tee build.log
           tail -n 1 build.log >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: month-${{ matrix.month }}
+          name: month${{ matrix.kind }}-${{ matrix.month }}
           path: out
           retention-days: 3
           compression-level: 0
@@ -65,7 +67,11 @@ jobs:
     needs: month
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: ["", fine]
     env:
       SITE_PREFIX: ${{ vars.SITE_PREFIX }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
@@ -80,12 +86,12 @@ jobs:
       - run: pip install -r requirements.txt
       - uses: actions/download-artifact@v4
         with:
-          pattern: month-*
+          pattern: month${{ matrix.kind }}-*
           path: out
           merge-multiple: true
       - name: Index
         run: |
-          python -m history_builder out --finish | tee -a "$GITHUB_STEP_SUMMARY"
+          python -m history_builder out --finish ${{ matrix.kind && '--fine' }} | tee -a "$GITHUB_STEP_SUMMARY"
           echo "$(find out -type f | wc -l) files, $(du -sh out | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish
         run: |
@@ -93,7 +99,7 @@ jobs:
             echo "::warning::Publishing not set up (see the top of this file): built, not published."; exit 0
           fi
           cp packs/site/_headers out/_headers
-          site="$SITE_PREFIX-wind-history"
+          site="$SITE_PREFIX-wind-history${{ matrix.kind && '-fine' }}"
           npx --yes wrangler@4 pages project create "$site" --production-branch=main || true
           npx --yes wrangler@4 pages deploy out --project-name="$site" --branch=main --commit-dirty=true
           echo "### Published https://$site.pages.dev/index.json" >> "$GITHUB_STEP_SUMMARY"
