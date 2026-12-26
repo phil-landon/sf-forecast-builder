@@ -171,10 +171,10 @@ cleaned, covers European waters. The files:
 | `ais/tiles/n50w005.sfais.gz` | 5 x 5 degree tiles on the source's fine grid (500 x 500 or 1000 x 1000), only where there is traffic |
 | `run.json` | source, period and build time |
 
-`leisure-emodnet` and `leisure-worldbank` are the same makers' maps of
-leisure boats only (EMODnet's sailing vessels and pleasure craft added
-together; the World Bank's leisure layer), in the same files and format.
-Many small boats carry no AIS, so they show less than there is.
+`leisure-emodnet` is EMODnet's map of leisure boats only (sailing vessels
+and pleasure craft added together), in the same files and format. Many
+small boats carry no AIS, so it shows less than there is. The World Bank's
+leisure file is not used: its squares hold serial numbers, not counts.
 
 The SFAIS format (one byte per square, the index) is described at the
 top of `ais_builder/sfais.py`. The whole world is ranked at once, so a
@@ -193,7 +193,7 @@ found in the attachments of its catalogue record. EMODnet says its 2024
 year is short of satellite AIS from June, so 2024 is only used if no
 newer complete year exists.
 
-`.github/workflows/ais.yml` ("Ship traffic") builds all four on the 1st of
+`.github/workflows/ais.yml` ("Ship traffic") builds all three on the 1st of
 January, April, July and October and publishes them to
 `<prefix>-ais-<source>`, one site a source (same settings as the
 forecasts; sites are created on their first publish). It can be run by

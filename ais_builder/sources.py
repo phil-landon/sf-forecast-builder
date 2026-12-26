@@ -23,11 +23,13 @@ positions than one an hour (35 to 50 million in a Dover Strait square,
 where EMODnet has about 30 hours a month). So each is then ranked on its
 own into a 0-100 index (sfais.py), which is what the files hold.
 
-Leisure boats only (``leisure-emodnet``, ``leisure-worldbank``)
-    The same two makers' maps of leisure boats: EMODnet's yearly averages
-    for sailing vessels and for pleasure craft, added together, and the
-    World Bank's "Ship Density - Leisure". Many small boats carry no AIS,
-    so these show less than there is.
+Leisure boats only (``leisure-emodnet``)
+    EMODnet's yearly averages for sailing vessels and for pleasure craft,
+    added together. Many small boats carry no AIS, so it shows less than
+    there is. The World Bank's "Ship Density - Leisure" is not used: read
+    in December 2026, its squares held serial numbers, not counts (45,447
+    squares with boats in the Channel, 45,447 different values, each one
+    or two more than its neighbour).
 """
 
 from __future__ import annotations
@@ -70,10 +72,6 @@ EMODNET_LEISURE_ZIPS = (
     "EMODnet_HA_Vessel_Density_04Avg.zip",
     "EMODnet_HA_Vessel_Density_05Avg.zip",
 )
-WORLDBANK_LEISURE_URL = (
-    "https://datacatalogfiles.worldbank.org/ddh-published/0037580/DR0045401/"
-    "ShipDensity_Leisure.zip"
-)
 
 KM_PER_DEGREE = 111.32
 
@@ -90,7 +88,6 @@ CREDITS = {
 }
 
 CREDITS["leisure-emodnet"] = CREDITS["emodnet"]
-CREDITS["leisure-worldbank"] = CREDITS["worldbank"]
 
 LICENCE = "https://creativecommons.org/licenses/by/4.0/"
 
@@ -272,18 +269,6 @@ def open_leisure_emodnet(work: Path, local: Path | None = None) -> Source:
     return Source("leisure-emodnet", paths[0], str(picked[0][1]), counts=False, also=paths[1:])
 
 
-def open_leisure_worldbank(work: Path, local: Path | None = None) -> Source:
-    z = local or download(WORLDBANK_LEISURE_URL, work / "ShipDensity_Leisure.zip")
-    names = [n for n in _zip_names(z) if n.lower().endswith((".tif", ".tiff"))]
-    print(f"World Bank leisure zip holds {names}")
-    if not names:
-        raise ValueError("no GeoTIFF in the World Bank leisure zip")
-    src = Source("leisure-worldbank", f"/vsizip/{z}/{sorted(names)[0]}", "2015-01/2021-02",
-                 counts=True, step=WORLDBANK_STEP, median=True)
-    describe(src.path)
-    return src
-
-
 # Places to print raw values at, to check a source's units and its land
 # and missing-data values: (name, lat, lon).
 PROBES = [
@@ -316,6 +301,5 @@ OPENERS = {
     "emodnet": open_emodnet,
     "worldbank": open_worldbank,
     "leisure-emodnet": open_leisure_emodnet,
-    "leisure-worldbank": open_leisure_worldbank,
 }
 
