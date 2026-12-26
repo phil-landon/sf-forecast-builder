@@ -40,6 +40,20 @@ January to December.
 left out. January to March also hold the year after the last whole one,
 so a passage that leaves in December of any year can run on into the next.
 
+## Fine files
+
+On a site of their own, for passages of a few days:
+`winds/<MM>/<tile>.sfwx.gz` holds every 3-hourly wind of a whole month at
+0.75 degrees, each year apart, in 7.5 x 7.5 degree tiles. A tile is named
+by its south-west corner without the half degree (37.5 N 7.5 W is
+`n37w007`). Its `index.json` is like the other one, with a part for each
+month. Months meet, 29 February is left out, and January to March hold the
+extra year, as above.
+
+Reading the wind along ten passages in November, the 1.5 degree, 6-hourly
+tiles have 81 % of the hours of force 6 and over that the full record has,
+65 % of force 7 and 52 % of force 8. These have 91 %, 78 % and 83 %.
+
 ## What to watch
 
 ERA5's grid is about 31 km, and it tends to read low in gales and near
@@ -53,8 +67,10 @@ python -m history_builder OUT --finish     # the index, once all 12 are there
 python -m history_builder OUT --month 2 --quick    # one year, one tile
 ```
 
+Add `--fine` for the fine files, in a folder of their own.
+
 `.github/workflows/history.yml` does it once a year (10 July) or by hand,
-and publishes `<prefix>-wind-history`.
+and publishes `<prefix>-wind-history` and `<prefix>-wind-history-fine`.
 
 ## Credit
 
