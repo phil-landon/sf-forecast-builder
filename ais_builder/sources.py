@@ -26,7 +26,8 @@ own into a 0-100 index (sfais.py), which is what the files hold.
 Leisure boats only (``leisure-emodnet``)
     EMODnet's yearly averages for sailing vessels and for pleasure craft,
     added together. Many small boats carry no AIS, so it shows less than
-    there is. The World Bank's "Ship Density - Leisure" is not used: read
+    there is. Indexed by their hours, not ranked (sfais.py says why).
+    The World Bank's "Ship Density - Leisure" is not used: read
     in December 2026, its squares held serial numbers, not counts (45,447
     squares with boats in the Channel, 45,447 different values, each one
     or two more than its neighbour).
@@ -159,6 +160,7 @@ class Source:
     counts: bool  # True: World Bank position counts; False: hours/km2/month
     step: float = STEP  # the fine grid, in degrees (the source's own)
     median: bool = False  # clean lone squares before ranking (grid.median_filter)
+    by_hours: bool = False  # indexed by hours, not by rank (sfais.hours_table)
     also: list[str] = field(default_factory=list)  # rasters added to ``path``
 
     @property
@@ -266,7 +268,8 @@ def open_leisure_emodnet(work: Path, local: Path | None = None) -> Source:
     paths = [f"/vsizip/{z}/{n}" for z, (n, _) in zip(zips, picked)]
     for p in paths:
         describe(p)
-    return Source("leisure-emodnet", paths[0], str(picked[0][1]), counts=False, also=paths[1:])
+    return Source("leisure-emodnet", paths[0], str(picked[0][1]), counts=False, also=paths[1:],
+                  by_hours=True)
 
 
 # Places to print raw values at, to check a source's units and its land

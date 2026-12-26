@@ -173,7 +173,8 @@ cleaned, covers European waters. The files:
 
 `leisure-emodnet` is EMODnet's map of leisure boats only (sailing vessels
 and pleasure craft added together), in the same files and format. Many
-small boats carry no AIS, so it shows less than there is. The World Bank's
+small boats carry no AIS, so it shows less than there is. Its index is a
+log scale of the hours, not a rank (`ais_builder/sfais.py`). The World Bank's
 leisure file is not used: its squares hold serial numbers, not counts.
 
 The SFAIS format (one byte per square, the index) is described at the
