@@ -12,7 +12,8 @@ Writes, ready to publish as one site:
     OUT_DIR/run.json                 when it was built, from which data
 
 Every square is ranked against all the source's squares with traffic
-(0-100), so ``--quick`` ranks against the Channel only.
+(0-100), so ``--quick`` ranks against the Channel only. Leisure boats
+are indexed by their hours instead (sfais.py).
 
 ``--quick`` builds only a box round the English Channel (a pull request
 check that the downloads and reading still work).
@@ -28,7 +29,7 @@ from pathlib import Path
 
 from forecast_builder import seal
 
-from . import grid, sources
+from . import grid, sfais, sources
 
 QUICK_BOX = (45.0, -10.0, 55.0, 5.0)  # south, west, north, east
 
@@ -46,13 +47,17 @@ def build(src: sources.Source, out: Path, box=None, now: dt.datetime | None = No
     if box:
         limit = (max(bounds[0], box[0]), max(bounds[1], box[1]),
                  min(bounds[2], box[2]), min(bounds[3], box[3]))
+    by_hours = getattr(src, "by_hours", False)
     cutter = grid.Cutter(src.header, box=limit, step=src.step,
-                         median=getattr(src, "median", False))
+                         median=getattr(src, "median", False),
+                         by_hours=by_hours)
     for north in grid.band_norths(limit):
         t = time.time()
         cutter.add_band(north, src.band(north))
         print(f"{src.key}: band {north - grid.TILE_DEG} to {north} read ({time.time() - t:.0f} s)")
     cutter.finish()
+
+    hours_at = sfais.hours_at if by_hours else cutter.percentile
 
     site = out / "ais"
     (site / "tiles").mkdir(parents=True, exist_ok=True)
@@ -68,8 +73,11 @@ def build(src: sources.Source, out: Path, box=None, now: dt.datetime | None = No
         "source": src.key,
         "period": src.period,
         "built": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "units": "index 0-100 (rank among the source's squares with traffic)",
-        "hoursAtIndex": {str(q): round(cutter.percentile(q), 4) for q in (10, 25, 50, 60, 75, 80, 90, 95, 99)},
+        "units": (
+            "index 0-100 (log scale of hours per km2 per month)" if by_hours
+            else "index 0-100 (rank among the source's squares with traffic)"
+        ),
+        "hoursAtIndex": {str(q): round(hours_at(q), 4) for q in (10, 25, 50, 60, 75, 80, 90, 95, 99)},
         "step": src.step,
         "tileDegrees": grid.TILE_DEG,
         "bounds": [round(v, 3) for v in bounds],
@@ -92,7 +100,7 @@ def build(src: sources.Source, out: Path, box=None, now: dt.datetime | None = No
     print("  squares with traffic, hours at percentiles: " + ", ".join(
         f"p{q} {cutter.percentile(q):.3g}" for q in (10, 25, 50, 75, 90, 95, 99)
     ))
-    for name, at in LEVELS.items():
+    for name, at in ({} if by_hours else LEVELS).items():
         print(f"  {name} (index {at} and up) starts at {cutter.percentile(at):.3g} h/km2/month")
     return index
 

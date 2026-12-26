@@ -15,6 +15,16 @@ Each byte is a traffic index from 0 to 100: 0 is no traffic, and 1 to
 ranked on its own, so sources that measure in different units (hours,
 counts of positions) come out on the same scale.
 
+Leisure boats are the exception (``hours_table``): most of their squares
+are open sea crossed by a boat or two, so ranked, nearly every coast came
+out at 98 to 100 and looked the same (seen on charts, December 2026).
+Their index is a log scale of the hours instead:
+
+    index = 1 + log10(hours / 0.01) / 0.06, from 1 to 100
+
+(one step is about 15 percent; 50 is 8.7 hours, 100 is 8,700 and up).
+index.json's "units" says which a site has.
+
 On the way, densities are kept as a 16-bit log scale (``encode``): 0
 for less than 0.001 hours per square kilometre a month, then
 
@@ -40,6 +50,8 @@ VERSION = 1
 BASE_HOURS = 0.001
 STEPS_PER_DOUBLING = 64
 LEVELS = 65536
+HOURS_AT_1 = 0.01  # the leisure boats' scale (hours_table)
+HOURS_STEP = 0.06  # powers of ten to a step
 
 
 def encode(hours: np.ndarray) -> np.ndarray:
@@ -72,6 +84,22 @@ def rank_table(counts: np.ndarray) -> np.ndarray:
     cdf = np.cumsum(some) / total
     out[1:] = np.clip(np.ceil(100 * cdf), 1, 100).astype("u1")
     return out
+
+
+def hours_table() -> np.ndarray:
+    """The index (0-100) for each log level on the leisure boats' scale:
+    by hours, not by rank (see the top of this file)."""
+    out = np.zeros(LEVELS, dtype="u1")
+    # In logs, as the highest levels are too big a number of hours to hold.
+    log_hours = np.log10(BASE_HOURS) + np.arange(LEVELS - 1) / STEPS_PER_DOUBLING * np.log10(2)
+    index = 1 + np.rint((log_hours - np.log10(HOURS_AT_1)) / HOURS_STEP)
+    out[1:] = np.clip(index, 1, 100).astype("u1")
+    return out
+
+
+def hours_at(index: int) -> float:
+    """The hours ``index`` stands for on that scale."""
+    return HOURS_AT_1 * 10 ** (HOURS_STEP * (index - 1))
 
 
 def pack(header: dict, levels: np.ndarray) -> bytes:

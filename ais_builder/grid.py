@@ -118,6 +118,7 @@ class Cutter:
     bands: dict[int, np.ndarray] = field(default_factory=dict)
     table: np.ndarray | None = None
     median: bool = False  # clean lone squares first (see median_filter)
+    by_hours: bool = False  # index by hours, not by rank (sfais.hours_table)
 
     @property
     def cells(self) -> int:
@@ -150,10 +151,11 @@ class Cutter:
             self.bands[north] = levels
 
     def finish(self) -> None:
-        """Ranks every square and cuts the tiles and the world overview."""
+        """Gives every square its index and cuts the tiles and the world
+        overview."""
         if self.median:
             self._clean()
-        self.table = sfais.rank_table(self.counts)
+        self.table = sfais.hours_table() if self.by_hours else sfais.rank_table(self.counts)
         for north, levels in sorted(self.bands.items(), reverse=True):
             index = self.table[levels]
             # World overview: busiest fine square in each 0.2 degree square.

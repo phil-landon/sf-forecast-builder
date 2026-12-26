@@ -95,6 +95,17 @@ def test_index_ranks_each_square_against_its_own_source():
     assert (levels2 == levels).all()
 
 
+def test_hours_table():
+    t = sfais.hours_table()
+    at = lambda h: int(t[sfais.encode(np.array([h]))[0]])  # noqa: E731
+    assert at(0) == 0 and at(0.002) == 1 and at(0.01) == 1
+    assert at(0.1) in (17, 18) and at(1) == 34 and at(10) == 51 and at(100) == 68
+    assert at(1e4) == 100 and t[-1] == 100
+    assert (np.diff(t[1:].astype(int)) >= 0).all()
+    for i in (2, 40, 77, 99):
+        assert at(sfais.hours_at(i)) == i
+
+
 def test_rank_table():
     counts = np.zeros(sfais.LEVELS, "i8")
     counts[0] = 999  # empty squares don't count
@@ -249,5 +260,11 @@ def test_leisure_adds_sailing_and_pleasure_boats_of_the_same_year(tmp_path):
     src = sources.open_leisure_emodnet(tmp_path, tmp_path)
     assert src.key == "leisure-emodnet" and src.period == "2023"
     index = build.build(src, tmp_path / "out")
-    assert index["hoursAtIndex"]["50"] == pytest.approx(5.0, rel=0.05)
+    # By hours, not by rank: 2 + 3 hours a month is the same index anywhere.
+    assert "log scale" in index["units"]
+    assert index["hoursAtIndex"]["50"] == pytest.approx(8.71, rel=0.01)
+    name = index["tiles"][0]
+    _, got = sfais.unpack((tmp_path / "out/ais/tiles" / f"{name}.sfais.gz").read_bytes())
+    assert set(np.unique(got)) <= {0, 46}
+    assert sfais.hours_at(46) == pytest.approx(5.0, rel=0.08)
     assert index["credits"] == sources.CREDITS["emodnet"]
