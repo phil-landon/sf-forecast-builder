@@ -1,5 +1,5 @@
-"""The two traffic density sources, downloaded and moved to a fine grid
-(0.01 degrees for EMODnet, the World Bank's own 0.005).
+"""The traffic density sources, downloaded and moved to a fine grid of
+0.01 degrees.
 
 EMODnet Human Activities vessel density (Europe)
     Monthly and yearly maps of the time ships spent in each 1 km square,
@@ -8,29 +8,22 @@ EMODnet Human Activities vessel density (Europe)
     a year by EMODnet. We use the newest yearly average of all ship types
     (``vesseldensity_allavg``). CC BY 4.0.
 
-World Bank / IMF global shipping traffic density (worldwide)
-    Every AIS position of every ship from January 2015 to
-    February 2021, counted in 0.005 degree squares (about 500 m), all
-    ship types together ("Global Ship Density"). Made by the IMF's World
-    Seaborne Trade Monitoring System for the World Bank. CC BY 4.0. It
-    has not been updated since 2021; the quarterly build checks again
-    and rebuilds it anyway.
-
-Both are first put in hours of ships' time per square kilometre per
-month (a World Bank count divided by the square's area and 74 months),
-but they still don't agree: the World Bank file counts far more
-positions than one an hour (35 to 50 million in a Dover Strait square,
-where EMODnet has about 30 hours a month). So each is then ranked on its
-own into a 0-100 index (sfais.py), which is what the files hold.
-
 Leisure boats only (``leisure-emodnet``)
     EMODnet's yearly averages for sailing vessels and for pleasure craft,
     added together. Many small boats carry no AIS, so it shows less than
     there is. Indexed by their hours, not ranked (sfais.py says why).
-    The World Bank's "Ship Density - Leisure" is not used: read
-    in December 2026, its squares held serial numbers, not counts (45,447
-    squares with boats in the Channel, 45,447 different values, each one
-    or two more than its neighbour).
+
+Not used: World Bank / IMF global shipping traffic density
+    A worldwide map of ship positions, 2015 to 2021, built here until
+    December 2026. Its files don't hold what they say. Read square by
+    square: its leisure file is the serial numbers of two kinds of boat
+    added together (1, 2, 3... from the south, in all 2,899,870 squares),
+    its oil and gas file those of five. One kind in its fishing file and
+    about twenty in its commercial file have serial numbers too, mixed
+    with the counts of the rest. Its all-ships file is the five added up.
+    So a square's figure mostly told how far north it was: no square south
+    of the equator came out among the busiest. The counts of the numbered kinds are not
+    in the files, so it can't be repaired.
 """
 
 from __future__ import annotations
@@ -56,14 +49,6 @@ EMODNET_API = (
 )
 EMODNET_ZIP = "EMODnet_HA_Vessel_Density_allAvg.zip"
 
-WORLDBANK_URL = (
-    "https://datacatalogfiles.worldbank.org/ddh-published/0037580/DR0045406/"
-    "shipdensity_global.zip"
-)
-WORLDBANK_PAGE = "https://datacatalog.worldbank.org/search/dataset/0037580"
-WORLDBANK_MONTHS = 74  # January 2015 to February 2021
-WORLDBANK_STEP = 0.005  # its own grid (about 550 m), kept
-
 # Years EMODnet itself says are incomplete (2024: satellite AIS lost from
 # June). Used only when no newer complete year exists.
 EMODNET_SHORT_YEARS = {2024}
@@ -74,17 +59,10 @@ EMODNET_LEISURE_ZIPS = (
     "EMODnet_HA_Vessel_Density_05Avg.zip",
 )
 
-KM_PER_DEGREE = 111.32
-
 CREDITS = {
     "emodnet": [
         "EMODnet Human Activities, Vessel Density Map (Cogea), "
         "https://emodnet.ec.europa.eu, CC BY 4.0. Cut down and coarsened."
-    ],
-    "worldbank": [
-        "Global Shipping Traffic Density, World Bank, from IMF World Seaborne "
-        "Trade Monitoring System data (Cerdeiro, Komaromi, Liu and Saeed, "
-        "2020), CC BY 4.0. Cut down and coarsened."
     ],
 }
 
@@ -157,7 +135,6 @@ class Source:
     key: str
     path: str  # what rasterio opens (may be /vsizip/...)
     period: str
-    counts: bool  # True: World Bank position counts; False: hours/km2/month
     step: float = STEP  # the fine grid, in degrees (the source's own)
     median: bool = False  # clean lone squares before ranking (grid.median_filter)
     by_hours: bool = False  # indexed by hours, not by rank (sfais.hours_table)
@@ -209,13 +186,6 @@ class Source:
                 resampling=Resampling.average,
                 num_threads=os.cpu_count() or 1,
             )
-            if self.counts:
-                # Mean count in the source's 0.005 degree squares -> hours
-                # per km2 per month.
-                res = abs(src.transform.a)
-                lats = north - self.step * (np.arange(cells) + 0.5)
-                area = (res * KM_PER_DEGREE) ** 2 * np.cos(np.radians(lats))
-                out /= (np.maximum(area, 1e-6) * WORLDBANK_MONTHS)[:, None].astype("f4")
         out[~np.isfinite(out) | (out < 0)] = 0
         return out
 
@@ -227,20 +197,7 @@ def open_emodnet(work: Path, local: Path | None = None) -> Source:
     print(f"EMODnet zip holds {len(names)} files: {names[:12]}")
     name, year = pick_year(names)
     print(f"EMODnet: using {name} ({year})")
-    src = Source("emodnet", f"/vsizip/{z}/{name}", str(year), counts=False)
-    describe(src.path)
-    return src
-
-
-def open_worldbank(work: Path, local: Path | None = None) -> Source:
-    z = local or download(os.environ.get("WORLDBANK_URL", WORLDBANK_URL), work / "shipdensity_global.zip")
-    with zipfile.ZipFile(z) as f:
-        names = [n for n in f.namelist() if n.lower().endswith((".tif", ".tiff"))]
-    print(f"World Bank zip holds {names}")
-    if not names:
-        raise ValueError("no GeoTIFF in the World Bank zip")
-    src = Source("worldbank", f"/vsizip/{z}/{sorted(names)[0]}", "2015-01/2021-02", counts=True,
-                 step=WORLDBANK_STEP, median=True)
+    src = Source("emodnet", f"/vsizip/{z}/{name}", str(year))
     describe(src.path)
     return src
 
@@ -268,7 +225,7 @@ def open_leisure_emodnet(work: Path, local: Path | None = None) -> Source:
     paths = [f"/vsizip/{z}/{n}" for z, (n, _) in zip(zips, picked)]
     for p in paths:
         describe(p)
-    return Source("leisure-emodnet", paths[0], str(picked[0][1]), counts=False, also=paths[1:],
+    return Source("leisure-emodnet", paths[0], str(picked[0][1]), also=paths[1:],
                   by_hours=True)
 
 
@@ -302,7 +259,6 @@ def describe(path: str) -> None:
 
 OPENERS = {
     "emodnet": open_emodnet,
-    "worldbank": open_worldbank,
     "leisure-emodnet": open_leisure_emodnet,
 }
 

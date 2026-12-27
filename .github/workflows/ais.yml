@@ -2,7 +2,6 @@
 # source, every three months:
 #
 #   <prefix>-ais-emodnet    EMODnet Human Activities vessel density (Europe)
-#   <prefix>-ais-worldbank  World Bank / IMF global shipping density
 #   <prefix>-ais-leisure-emodnet  EMODnet's leisure boats only
 #
 # Each site has ais/ (index.json, world.sfais.gz, tiles/) and run.json.
@@ -16,9 +15,8 @@ name: Ship traffic
 
 on:
   schedule:
-    # 1 January, April, July and October. Neither source changes more
-    # often: EMODnet adds a year about once a year, the World Bank map
-    # has not changed since 2021.
+    # 1 January, April, July and October. EMODnet adds a year about
+    # once a year.
     - cron: "20 3 1 1,4,7,10 *"
   workflow_dispatch:
     inputs:
@@ -46,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        source: [emodnet, worldbank, leisure-emodnet]
+        source: [emodnet, leisure-emodnet]
     env:
       SITE_PREFIX: ${{ vars.SITE_PREFIX }}
       SOURCES: ${{ inputs.sources }}

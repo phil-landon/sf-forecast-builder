@@ -138,63 +138,50 @@ Licence Ouverte 2.0), ECMWF (CC BY 4.0) and DWD (ICON-EU, CC BY 4.0).
 A second, separate tool cuts ship traffic density maps, made from AIS
 (the radio positions ships send), into small files: where ships spend
 their time, so a map can show shipping lanes and a router can keep clear
-of them. Two sources, each on its own site so the data stay apart:
+of them. One source so far, on a site of its own:
 
 | Source (`--source`) | Covers | Grid | Period | Licence |
 | --- | --- | --- | --- | --- |
 | EMODnet Human Activities, Vessel Density Map (`emodnet`) | European seas | 1 km (EPSG:3035) | newest complete year (yearly average, all ship types) | CC BY 4.0 |
-| World Bank / IMF Global Shipping Traffic Density (`worldbank`) | whole world | 0.005 degrees (about 500 m) | January 2015 to February 2021 | CC BY 4.0 |
 
-The two don't measure the same thing (EMODnet in hours of ships' time,
-the World Bank in counts of positions, far more than one an hour), so
-each is put on a fine grid (EMODnet 0.01 degrees, about 1 km; the World
-Bank its own 0.005 degrees, about 550 m) and every square is then
-ranked against all of its own source's squares with traffic: a **traffic
+Every square is put on a fine grid (0.01 degrees, about 1 km) and ranked
+against all of its own source's squares with traffic: a **traffic
 index** from 1 to 100 (80 means busier than 80 percent of them; 0 is no
 traffic). The index is a relative routing cost, not a measurement, and
-a third source could be added without changing a reader.
-
-The World Bank map is cleaned before it is ranked: each square takes the
-middle value of the 5 x 5 squares round it (`grid.median_filter`). Its
-open ocean is speckled with lone squares of very high counts; ranked as
-they were, they filled most of the Pacific, Indian Ocean and South
-Atlantic with "medium" and "high" in bands of latitude (the world
-overview keeps the busiest square of each 0.2 degrees). Cleaned, only
-the lanes are left. Lanes narrower than about 1.5 km (three squares)
-go too, which mostly means narrow rivers; EMODnet, which is not
-cleaned, covers European waters. The files:
+another source could be added without changing a reader. The files:
 
 | File | What |
 | --- | --- |
 | `ais/index.json` | source, period, build time, bounds, tile list, average sizes, credits, and `hoursAtIndex` (the density where each index starts, to check the levels) (written last) |
 | `ais/world.sfais.gz` | whole world at 0.2 degrees, each square the busiest fine square inside it |
-| `ais/tiles/n50w005.sfais.gz` | 5 x 5 degree tiles on the source's fine grid (500 x 500 or 1000 x 1000), only where there is traffic |
+| `ais/tiles/n50w005.sfais.gz` | 5 x 5 degree tiles on the source's fine grid (500 x 500), only where there is traffic |
 | `run.json` | source, period and build time |
 
 `leisure-emodnet` is EMODnet's map of leisure boats only (sailing vessels
 and pleasure craft added together), in the same files and format. Many
 small boats carry no AIS, so it shows less than there is. Its index is a
-log scale of the hours, not a rank (`ais_builder/sfais.py`). The World Bank's
-leisure file is not used: its squares hold serial numbers, not counts.
+log scale of the hours, not a rank (`ais_builder/sfais.py`).
+
+The World Bank / IMF worldwide map was a source until December 2026. It
+is not used: many of its squares hold serial numbers, not counts of ships
+(`ais_builder/sources.py`).
 
 The SFAIS format (one byte per square, the index) is described at the
-top of `ais_builder/sfais.py`. The whole world is ranked at once, so a
-World Bank build holds about 5 GB in memory (fine on a GitHub runner,
-which has 16 GB) and takes about an hour; `--quick` ranks against
-the Channel box only.
+top of `ais_builder/sfais.py`. A build is
+ranked at once; `--quick` ranks against the Channel box only.
 
 ```
 python -m ais_builder OUT_DIR --source emodnet
-python -m ais_builder OUT_DIR --source worldbank --quick     # English Channel only
+python -m ais_builder OUT_DIR --source emodnet --quick     # English Channel only
 python -m ais_builder OUT_DIR --source emodnet --input EMODnet_HA_Vessel_Density_allAvg.zip
 ```
 
-The World Bank download is about 510 MB; EMODnet's yearly averages are
+EMODnet's yearly averages are
 found in the attachments of its catalogue record. EMODnet says its 2024
 year is short of satellite AIS from June, so 2024 is only used if no
 newer complete year exists.
 
-`.github/workflows/ais.yml` ("Ship traffic") builds all three on the 1st of
+`.github/workflows/ais.yml` ("Ship traffic") builds both on the 1st of
 January, April, July and October and publishes them to
 `<prefix>-ais-<source>`, one site a source (same settings as the
 forecasts; sites are created on their first publish). It can be run by
@@ -203,10 +190,8 @@ change the tool build the English Channel from the real downloads,
 without publishing.
 
 Credits, carried in every file's header: "EMODnet Human Activities,
-Vessel Density Map (Cogea), https://emodnet.ec.europa.eu, CC BY 4.0" and
-"Global Shipping Traffic Density, World Bank, from IMF World Seaborne
-Trade Monitoring System data (Cerdeiro, Komaromi, Liu and Saeed, 2020),
-CC BY 4.0". Both are cut down and coarsened from the originals.
+Vessel Density Map (Cogea), https://emodnet.ec.europa.eu, CC BY 4.0". Cut down and coarsened from the
+original.
 
 ## Tests
 

@@ -1,7 +1,7 @@
 """Builds one source's traffic density files.
 
-    python -m ais_builder OUT_DIR --source emodnet      # or worldbank
-    python -m ais_builder OUT_DIR --source worldbank --quick
+    python -m ais_builder OUT_DIR --source emodnet      # or leisure-emodnet
+    python -m ais_builder OUT_DIR --source emodnet --quick
     python -m ais_builder OUT_DIR --source emodnet --input file.zip
 
 Writes, ready to publish as one site:
