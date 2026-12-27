@@ -1,8 +1,7 @@
 """Cutting a worldwide density grid into tiles and one world overview.
 
 The fine grid is each source's own: 0.01 degrees (about 1.1 km
-north-south) for EMODnet, 0.005 degrees (about 550 m) for the World
-Bank. It is read one 5-degree band of latitude at a time:
+north-south) for EMODnet. It is read one 5-degree band of latitude at a time:
 
 - tiles: 5 x 5 degree squares (500 x 500 squares at 0.01 degrees,
   1000 x 1000 at 0.005), only where there is
@@ -13,14 +12,9 @@ Bank. It is read one 5-degree band of latitude at a time:
   map is zoomed far out.
 
 A source can ask for its squares to be cleaned first (``median``): each
-square takes the middle value of the 5 x 5 squares round it. The World
-Bank map's open ocean is speckled with lone squares (and 2 x 2 groups,
-where one of its squares fell across four of ours) of very high counts
-among empty ones; ranked as they were, they made most of the Pacific,
-Indian Ocean and South Atlantic "medium" or "high" in latitude bands,
-because the world overview keeps the busiest square of every 40 x 40
-(seen on a phone, 2026-12-11). The middle value drops lone squares and
-keeps lanes, which are many squares long.
+square takes the middle value of the 5 x 5 squares round it, which drops
+lone squares and keeps lanes, which are many squares long. No source
+needs it now.
 """
 
 from __future__ import annotations

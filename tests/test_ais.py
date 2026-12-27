@@ -150,40 +150,6 @@ def _zip_tif(tmp_path, name, arr, crs, transform, nodata=None):
     return z
 
 
-def test_worldbank_counts_become_hours_per_km2_per_month(tmp_path):
-    from rasterio.transform import from_origin
-
-    # 0.005 degree counts over 50.5-50 N, 1 W-0: a lane along 50.25 N,
-    # three squares wide (narrower ones are taken for speckles and
-    # dropped by the median filter), and a lone speckle.
-    arr = np.zeros((100, 200), "f4")
-    arr[49:52, :] = 10000.0
-    arr[80, 100] = 5e6
-    arr[0, 0] = -1  # nodata
-    z = _zip_tif(tmp_path, "shipdensity_global.tif", arr, "EPSG:4326",
-                 from_origin(-1, 50.5, 0.005, 0.005), nodata=-1)
-    src = sources.open_worldbank(tmp_path, z)
-    out = tmp_path / "out"
-    index = build.build(src, out)
-    assert index["tiles"] == ["n50w005"] and index["source"] == "worldbank"
-    _, levels = sfais.unpack((out / "ais/tiles/n50w005.sfais.gz").read_bytes())
-    # Kept on the World Bank's own 0.005 degree grid: 1000 x 1000 a tile,
-    # and the 50.245-50.25 N row (and those either side) hold the whole
-    # 10000 counts.
-    h, _ = sfais.unpack((out / "ais/tiles/n50w005.sfais.gz").read_bytes())
-    assert h["step"] == 0.005 and levels.shape == (1000, 1000)
-    assert index["step"] == 0.005
-    expected = 10000 / ((0.005 * 111.32) ** 2 * np.cos(np.radians(50.2475)) * 74)
-    assert index["hoursAtIndex"]["99"] == pytest.approx(expected, rel=0.03)
-    assert levels[950].max() == 100 and (levels[949:952, 803:998] > 0).all()
-    assert levels[:949].max() == 0 and levels[952:].max() == 0  # the lane only
-    assert levels[980, 900] == 0  # the speckle is gone
-    # West of the data (GDAL's average lets column 799 touch the edge).
-    assert np.flatnonzero(levels[950]).min() >= 799
-    assert json.loads((out / "run.json").read_text())["period"] == "2015-01/2021-02"
-    assert (out / "ais/world.sfais.gz").exists()
-
-
 def test_emodnet_reprojects_from_the_european_grid(tmp_path):
     from rasterio.transform import from_origin
 
@@ -268,3 +234,8 @@ def test_leisure_adds_sailing_and_pleasure_boats_of_the_same_year(tmp_path):
     assert set(np.unique(got)) <= {0, 46}
     assert sfais.hours_at(46) == pytest.approx(5.0, rel=0.08)
     assert index["credits"] == sources.CREDITS["emodnet"]
+
+
+def test_the_world_bank_map_is_not_a_source():
+    # Its squares hold serial numbers, not counts (ais_builder/sources.py).
+    assert sorted(sources.OPENERS) == ["emodnet", "leisure-emodnet"]
