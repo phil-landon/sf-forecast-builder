@@ -15,6 +15,8 @@ of file it gets and on what grid:
 | Copernicus North-West Shelf | none | none | 0.02 degrees | 168 |
 | Copernicus Iberia-Biscay-Ireland | none | none | 0.025 degrees | 240 |
 | Copernicus Mediterranean | none | none | 0.04 degrees | 120 |
+| Copernicus waves: North-West Shelf, Baltic | none | none | 0.02 degrees | 168 |
+| Copernicus waves: Mediterranean | none | none | 0.04 degrees | 168 |
 
 Times are the same for every model: every 3 hours to 48 hours, then
 every 6 hours. ECMWF and GFS go to 15 days (360 hours) in their world
@@ -215,8 +217,26 @@ CMEMS_MED = _currents("cmems-med", {
     "coast": "Copernicus Marine Mediterranean forecast (about 4 km) at 0.04 degrees. "
              + CURRENT_NOTE})
 
+WAVE_NOTE = ("Waves only: height, peak period and the direction they come from, every 3 hours "
+             "for 2 days, then every 6 hours to 7 days.")
+
+
+def _waves(key, notes):
+    r = cmems.REGIONS[key]
+    return Spec(key, "Copernicus Marine " + r.name, key, dict(WAVES), r.credits,
+                {"coast": notes + " " + WAVE_NOTE}, r.hours, coast="list")
+
+
+WAVES_NWS = _waves("waves-nws", "Copernicus Marine North-West Shelf wave forecast (about "
+                   "1.5 km) at 0.02 degrees.")
+WAVES_BAL = _waves("waves-bal", "Copernicus Marine Baltic wave forecast (about 2 km) at 0.02 "
+                   "degrees.")
+WAVES_MED = _waves("waves-med", "Copernicus Marine Mediterranean wave forecast (about 4 km) at "
+                   "0.04 degrees.")
+
 SPECS = {s.key: s for s in (ECMWF, ECMWF_COAST, ECMWF_WEATHER, GFS, ICON_EU, AROME,
-                            CMEMS_GLO, CMEMS_NWS, CMEMS_IBI, CMEMS_MED)}
+                            CMEMS_GLO, CMEMS_NWS, CMEMS_IBI, CMEMS_MED,
+                            WAVES_NWS, WAVES_BAL, WAVES_MED)}
 
 COAST_LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "coast_squares.txt")
 

@@ -87,7 +87,8 @@ def test_latest_run_waits_for_the_days_update():
 
 def test_each_forecast_reaches_its_own_end():
     assert {k: r.hours for k, r in cmems.REGIONS.items()} == {
-        "cmems-glo": 240, "cmems-nws": 168, "cmems-ibi": 240, "cmems-med": 120}
+        "cmems-glo": 240, "cmems-nws": 168, "cmems-ibi": 240, "cmems-med": 120,
+        "waves-nws": 168, "waves-bal": 168, "waves-med": 168}
 
 
 def small(key="cmems-nws"):
@@ -208,3 +209,81 @@ def test_open_adds_circulation_and_tide_and_tries_other_names(monkeypatch):
     assert asked[-1] == "new-name" and len(asked) == 3
     # No time close enough: nothing.
     assert cmems._open(region, t + dt.timedelta(hours=3), state) is None
+
+
+# Waves, each sea's forecast on its own site.
+
+
+def test_wave_forecasts_hold_only_waves():
+    for key, square, points in (("waves-nws", "n50w002", 50), ("waves-bal", "n60e024", 50),
+                                ("waves-med", "n43e005", 25)):
+        spec, region = models.SPECS[key], cmems.REGIONS[key]
+        assert list(spec.layers) == ["wave_height", "wave_period", "wave_from"]
+        assert spec.layers == {k: models.WAVES[k] for k in spec.layers}
+        assert list(region.layers) == list(spec.layers)
+        assert not spec.world and not spec.band_stride
+        assert spec.hours()[-1] == 168 and spec.hours() == models.forecast_hours(168)
+        assert cli.source_for(key, RUN).region is region
+        assert region.product in spec.credits[0]
+        assert region.grid.points(1) == points
+        assert square in [n for n, _, _ in models.listed_coast_squares(region.grid)]
+
+
+def test_wave_run_waits_for_the_days_update():
+    morning = dt.datetime(2026, 12, 10, 9, 10, tzinfo=dt.timezone.utc)
+    yesterday = RUN - dt.timedelta(days=1)
+    reach = dt.timedelta(hours=cmems.REGIONS["waves-med"].reach)
+    # Yesterday's goes well past the 7 days built, and is still yesterday's.
+    assert cmems.latest_run(now=morning, key="waves-med", end_of=lambda r: yesterday + reach) == yesterday
+    assert cmems.latest_run(now=morning, key="waves-med", end_of=lambda r: RUN + reach) == RUN
+
+
+def test_build_wave_squares(tmp_path):
+    g = cmems.box(49, 52, -3, 0, 0.02)
+    lats, lons = np.arange(48.9, 52.1, 0.0135), np.arange(-3.1, 0.1, 0.03)
+
+    def opener(t):
+        shape = (len(lats), len(lons))
+        height = np.full(shape, 1.23, np.float32)
+        height[(lats > 51.5)] = np.nan
+        return height, np.full(shape, 6.4, np.float32), np.full(shape, 268, np.float32), lats, lons
+
+    spec = models.WAVES_NWS
+    src = cmems.Source("waves-nws", RUN, opener=opener, log=quiet, g=g)
+    index = build.build(str(tmp_path), src, RUN, spec.hours(54), spec=spec, log=quiet,
+                        coast_base="../coast/", coast_list=_list(tmp_path, ["n50w002", "n51w001"]))
+    assert index["hours"][-2:] == [48, 54] and index["coastVersions"] == {}
+    h, layers = read(tmp_path / "coast" / "coast" / "n50w002.sfwx.gz")
+    assert h["provider"] == "waves-nws-coast"
+    assert layers["wave_height"][0, 5, 5] == pytest.approx(1.2)
+    assert layers["wave_period"][3, 5, 5] == pytest.approx(6.5)
+    assert layers["wave_from"][3, 5, 5] == pytest.approx(270)
+    _, layers = read(tmp_path / "coast" / "coast" / "n51w001.sfwx.gz")
+    assert np.isnan(layers["wave_height"][0, -1, -1])
+
+
+def test_waves_open_reads_one_variable_for_each_layer(monkeypatch):
+    xr = pytest.importorskip("xarray")
+    values = {"VHM0": 1.5, "VTPK": 7.0, "VMDR": 240.0}
+
+    def open_dataset(dataset_id, variables, **_):
+        assert variables == list(values)
+        data = {v: (("time", "latitude", "longitude"), np.full((1, 2, 2), values[v], np.float32))
+                for v in variables}
+        return xr.Dataset(data, coords={
+            "time": np.array([np.datetime64(RUN.replace(tzinfo=None))]),
+            "latitude": np.array([50.0, 50.5]), "longitude": np.array([-1.0, -0.5])})
+
+    monkeypatch.setitem(sys.modules, "copernicusmarine",
+                        types.SimpleNamespace(open_dataset=open_dataset))
+    got = cmems._open(cmems.REGIONS["waves-nws"], RUN, {})
+    assert [float(a[0, 0]) for a in got[:3]] == [1.5, 7.0, 240.0]
+
+
+def test_a_regional_forecast_is_not_smeared_past_its_edges():
+    # Source 2 W to 1 E on a grid from 4 W to 3 E: nothing outside it.
+    lats, lons = np.arange(50, 51.01, 0.1), np.arange(-2, 1.01, 0.1)
+    out = cmems.to_grid(np.ones((len(lats), len(lons)), np.float32), lats, lons,
+                        cmems.box(50, 51, -4, 3, 0.1))
+    assert np.isnan(out[:, :19]).all() and np.isnan(out[:, 52:]).all()
+    assert (out[:, 20:51] == 1).all()

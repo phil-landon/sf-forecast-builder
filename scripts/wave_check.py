@@ -60,6 +60,7 @@ def main(area):
     if qc:
         df = df[df[qc].isin([1, 2])]
     val = "value" if "value" in df.columns else "VHM0"
+    df = df[df[val] < 25]  # some buoys send impossible heights
     pid = next(c for c in df.columns if "platform_id" in c or c == "platform")
     if "platform_type" in df.columns:
         df = df[df["platform_type"] == "MO"]  # moored buoys only
@@ -69,6 +70,7 @@ def main(area):
     df = df[(df["h"].isin(times)) & ((df["t"] - df["h"]).abs() <= np.timedelta64(31, "m"))]
     df = df.sort_values("t").groupby([pid, "h"]).agg({val: "median", "latitude": "median", "longitude": "median"}).reset_index()
     ids = sorted(df[pid].unique())
+    print(len(ids), "buoys", dt.datetime.now(), flush=True)
     la = np.array([df[df[pid] == i]["latitude"].median() for i in ids])
     lo = np.array([df[df[pid] == i]["longitude"].median() for i in ids])
     o = np.full((len(times), len(ids)), np.nan)
@@ -89,6 +91,7 @@ def main(area):
     with ThreadPoolExecutor(8) as p:
         m = np.stack(list(p.map(near, range(len(ids)))), axis=1)
 
+    print("regional read", dt.datetime.now(), flush=True)
     r_, c_ = (la + 90) / 0.1, (lo + 180) / 0.1
     r0, c0 = np.floor(r_).astype(int), np.floor(c_).astype(int)
     a, b = r_ - r0, c_ - c0

@@ -19,7 +19,7 @@ def online_run(site, index_name="index.json"):
 
 
 def source_for(key, run):
-    if key.startswith("cmems-"):
+    if key.startswith(("cmems-", "waves-")):
         from . import cmems
         return cmems.Source(key, run)
     if key in models.ECMWF_RESOLUTION:
@@ -38,7 +38,7 @@ def source_for(key, run):
 
 
 def latest_run(key, last_hour):
-    if key.startswith("cmems-"):
+    if key.startswith(("cmems-", "waves-")):
         from . import cmems
         return cmems.latest_run(last_hour, key=key)
     if key in models.ECMWF_RESOLUTION:

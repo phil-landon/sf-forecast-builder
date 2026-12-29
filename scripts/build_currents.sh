@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds one Copernicus Marine currents forecast (forecast_builder/cmems.py)
+# Builds one Copernicus Marine currents or waves forecast (forecast_builder/cmems.py)
 # into out/<site>/, ready to publish as the site "<prefix>-<site>-maps":
 # maps/ (index, coast.json and, for the global forecast, world files and
 # band tiles) and coast/ (the coast squares). Nothing else goes in these
@@ -7,7 +7,8 @@
 #
 #   scripts/build_currents.sh SITE [--quick]
 #
-# SITE is cmems-glo, cmems-nws, cmems-ibi or cmems-med. --quick makes a
+# SITE is cmems-glo, cmems-nws, cmems-ibi or cmems-med (currents), or
+# waves-nws, waves-bal or waves-med. --quick makes a
 # few hours and one square, to check the tools work (pull requests).
 # Env: SITE_PREFIX (to skip a run already online), RUN, MODELS, REBUILD:
 # as for build_model.sh. Needs COPERNICUSMARINE_SERVICE_USERNAME and
@@ -20,7 +21,10 @@ case "$site" in
   cmems-nws) sample=(--coast n50w002) ;;
   cmems-ibi) sample=(--coast n43w009) ;;
   cmems-med) sample=(--coast n43e005) ;;
-  *) echo "unknown currents forecast $site" >&2; exit 2 ;;
+  waves-nws) sample=(--coast n50w002) ;;
+  waves-bal) sample=(--coast n60e024) ;;
+  waves-med) sample=(--coast n43e005) ;;
+  *) echo "unknown Copernicus forecast $site" >&2; exit 2 ;;
 esac
 out="out/$site"
 say() { if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$1" >> "$GITHUB_OUTPUT"; fi; }

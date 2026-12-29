@@ -25,6 +25,9 @@ on real runs (9 and 10 December 2026):
 | Copernicus Marine North-West Shelf (`cmems-nws`) | none | none | 0.02 degrees (from about 1.5 km), every hour | 7 days | about 3 min |
 | Copernicus Marine Iberia-Biscay-Ireland (`cmems-ibi`) | none | none | 0.025 degrees (from about 2.5 km), every hour | 10 days | about 5 min |
 | Copernicus Marine Mediterranean (`cmems-med`) | none | none | 0.04 degrees (from about 4 km), every hour | about 5 days | about 3 min |
+| Copernicus Marine North-West Shelf waves (`waves-nws`) | none | none | 0.02 degrees (from about 1.5 km) | 7 days | about 5 min |
+| Copernicus Marine Baltic waves (`waves-bal`) | none | none | 0.02 degrees (from about 2 km) | 7 days | about 5 min |
+| Copernicus Marine Mediterranean waves (`waves-med`) | none | none | 0.04 degrees (from about 4 km) | 7 days | about 5 min |
 | Meteo-France AROME (`arome`) | none | none | 243 squares in 37.5 to 55.4 N, 12 W to 16 E at 0.025 degrees (about 2.5 km), 56 KB; wind and gusts only; plus an hourly version `<square>.s1.sfwx.gz`, 158 KB | 2 days | about 2.5 min |
 
 ECMWF and GFS go to 15 days (360 hours) in their world files and band
@@ -105,6 +108,11 @@ Where each model comes from:
   around midday UTC; a build waits until the forecast reaches further
   than yesterday's (or 20 UTC), so it publishes the new one, not
   yesterday's again.
+- Copernicus Marine coastal waves, built the same way
+  (`forecast_builder/cmems.py`), at the times the weather models have. Checked
+  against moored wave buoys near the coast in November and December 2026, they
+  were closer than ECMWF's 0.1 degree waves; the Iberia-Biscay-Ireland wave
+  forecast was not, so it isn't built.
 - Rain (ECMWF and GFS): the average in mm an hour since the previous
   time, from each model's running total since the start of the run
   (`forecast_builder/rain.py`). ICON-EU and AROME files have no rain.
@@ -217,6 +225,7 @@ setting, `SITE_PREFIX`:
 | `<prefix>-arome-maps` | `maps/` (index, `coast.json`) and `coast/` (two files a square) |
 | `<prefix>-cmems-glo-maps` | `maps/` (index, world files, band tiles, `coast.json`) and `coast/`: about 17,600 files |
 | `<prefix>-cmems-nws-maps`, `-cmems-ibi-maps`, `-cmems-med-maps` | `maps/` (index, `coast.json`) and `coast/` |
+| `<prefix>-waves-nws-maps`, `-waves-bal-maps`, `-waves-med-maps` | `maps/` (index, `coast.json`) and `coast/` (waves only) |
 | `<prefix>-wind-history` | ten years of recorded wind, not a forecast, built once a year: about 6,400 files ([docs/HISTORY.md](docs/HISTORY.md)); it has no `run.json` |
 | `<prefix>-wind-history-fine` | the same record in finer detail for passages of a few days, built with it: about 12,000 files |
 
@@ -230,8 +239,8 @@ Settings (Settings > Secrets and variables > Actions):
 
 - Secrets: `CLOUDFLARE_API_TOKEN` (Account > Cloudflare Pages > Edit) and
   `CLOUDFLARE_ACCOUNT_ID`; `COPERNICUSMARINE_SERVICE_USERNAME` and
-  `COPERNICUSMARINE_SERVICE_PASSWORD` for the Copernicus currents (the
-  cmems-* sites are skipped without them); `SEAL_KEY`, the private key
+  `COPERNICUSMARINE_SERVICE_PASSWORD` for the Copernicus currents and
+  waves (the cmems-* and waves-* sites are skipped without them); `SEAL_KEY`, the private key
   that seals every file (`forecast_builder/seal.py`; files are written
   unsealed without it, or with an error in the log if it can't be read). The ship traffic workflow uses it too.
 - Variable: `SITE_PREFIX` (for example `sf`).
@@ -257,8 +266,8 @@ in the files it builds keeps its own licences, below.
 
 Every file carries its model's credit line in its header: ECMWF (CC BY
 4.0), NOAA (GFS; NOAA does not endorse any product), DWD (ICON-EU, CC BY
-4.0) and Meteo-France (AROME, Licence Ouverte 2.0). The cmems-* files
-carry "Generated using E.U. Copernicus Marine Service
+4.0) and Meteo-France (AROME, Licence Ouverte 2.0). The cmems-* and
+waves-* files carry "Generated using E.U. Copernicus Marine Service
 Information" (Copernicus Marine Service licence: free, including
 commercial use, with credit).
 

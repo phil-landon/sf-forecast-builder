@@ -1,6 +1,7 @@
-"""Ocean surface currents from Copernicus Marine, each model on its own.
+"""Ocean surface currents and coastal waves from Copernicus Marine, each
+model on its own.
 
-Four Copernicus Marine ocean forecasts, each built into its own files
+Four Copernicus Marine ocean forecasts of the current, each built into its own files
 (and published on its own site), so no file mixes sources:
 
 | Key | Forecast | Files | Grid |
@@ -19,6 +20,18 @@ surface currents (uo/vo, instantaneous). They are moved to a regular grid
 by taking the nearest point, so narrow tidal channels keep their speed.
 Every hour of the week is kept: the tide turns within hours on every
 day, and its part of the current stays as good days ahead.
+
+Three more are Copernicus Marine's wave forecasts, which show the
+shelter behind islands and headlands that a 9 km forecast can't (height,
+peak period and the direction waves come from). Its Iberia-Biscay-Ireland
+one is left out: against wave buoys in December 2026 it was no closer than
+ECMWF's.
+
+| Key | Forecast | Files | Grid |
+| --- | --- | --- | --- |
+| waves-nws | North-West Shelf (NWSHELF_ANALYSISFORECAST_WAV_004_014) | coast | 0.02 degree |
+| waves-bal | Baltic (BALTICSEA_ANALYSISFORECAST_WAV_003_010) | coast | 0.02 degree |
+| waves-med | Mediterranean (MEDSEA_ANALYSISFORECAST_WAV_006_017) | coast | 0.04 degree |
 
 Copernicus Marine data is free, including for commercial use, with
 credit. It needs a (free) account: COPERNICUSMARINE_SERVICE_USERNAME and
@@ -80,8 +93,10 @@ def to_grid(values, lats, lons, g):
     span = 360.0
     tlon = (tlon - lons[0]) % span + lons[0]
     r, c = nearest_index(lats, tlat), nearest_index(lons, tlon)
-    if (c < 0).any():  # the last gap before wrapping round
-        c[c < 0] = 0
+    cols_ok = c >= 0
+    if len(lons) * (lons[-1] - lons[0]) / (len(lons) - 1) > span - 1:
+        cols_ok[:] = True  # a world grid: the last gap before wrapping round
+    c = np.where(c < 0, 0, c)
     total = np.zeros((g.rows, g.cols), np.float64)
     count = np.zeros((g.rows, g.cols), np.int32)
     rows_ok = r >= 0
@@ -98,6 +113,7 @@ def to_grid(values, lats, lons, g):
             count += ok
     out = np.where(count > 0, total / np.maximum(count, 1), np.nan).astype(np.float32)
     out[~rows_ok] = np.nan
+    out[:, ~cols_ok] = np.nan
     return out
 
 
@@ -113,10 +129,28 @@ class Region:
 
     def __init__(self, key, name, product, datasets, east, north, g, hours):
         self.key, self.name, self.product = key, name, product
-        self.datasets, self.east, self.north, self.grid = datasets, east, north, g
+        self.datasets, self.grid = datasets, g
+        # What each layer is made of: the variables added up for it.
+        self.layers = {"current_u": tuple(east), "current_v": tuple(north)}
         # How far ahead the forecast reaches from 00 UTC on the day it is made.
-        self.hours = hours
+        self.hours = self.reach = hours
         self.credits = ["Ocean surface currents (%s, tide included): %s" % (
+            name, CREDIT % ("%s (%s)" % (name, product)))]
+
+
+class WaveRegion(Region):
+    """One Copernicus Marine wave forecast. [reach] is how far ahead it
+    goes from 00 UTC on the day it is made, when that is more than the
+    [hours] built."""
+
+    def __init__(self, key, name, product, datasets, g, hours, reach=None):
+        super().__init__(key, name, product, datasets, (), (), g, hours)
+        self.reach = reach or hours
+        # Peak period and the direction waves come from, as the weather
+        # models' files have them.
+        self.layers = {"wave_height": ("VHM0",), "wave_period": ("VTPK",),
+                       "wave_from": ("VMDR",)}
+        self.credits = ["Coastal wave forecasts (%s): %s" % (
             name, CREDIT % ("%s (%s)" % (name, product)))]
 
 
@@ -146,6 +180,17 @@ REGIONS = {r.key: r for r in (
            ["cmems_mod_med_phy-cur_anfc_4.2km_PT15M-i",
             "cmems_mod_med_phy-cur_anfc_4.2km-2D_PT15M-i"],
            ("uo",), ("vo",), box(30.2, 45.96, -17.28, 36.28, 0.04), 120),
+    # Seven days of waves: a fine grid adds nothing further ahead.
+    WaveRegion("waves-nws", "Atlantic - European North West Shelf - Wave Analysis and "
+               "Forecast", "NWSHELF_ANALYSISFORECAST_WAV_004_014",
+               ["cmems_mod_nws_wav_anfc_1.5km_PT1H-i"], box(46, 63, -16, 13, 0.02), 168),
+    WaveRegion("waves-bal", "Baltic Sea Wave Analysis and Forecast",
+               "BALTICSEA_ANALYSISFORECAST_WAV_003_010",
+               ["cmems_mod_bal_wav_anfc_PT1H-i"], box(53, 66, 9, 31, 0.02), 168, reach=216),
+    WaveRegion("waves-med", "Mediterranean Sea Waves Analysis and Forecast",
+               "MEDSEA_ANALYSISFORECAST_WAV_006_017",
+               ["cmems_mod_med_wav_anfc_4.2km_PT1H-i"], box(30, 46, -6, 37, 0.04), 168,
+               reach=240),
 )}
 
 # What the toolbox says when a time is past the end of the forecast (the
@@ -170,7 +215,7 @@ def dataset_end(region):
     for name in region.datasets:
         try:
             ds = copernicusmarine.open_dataset(
-                dataset_id=name, variables=[region.east[0]],
+                dataset_id=name, variables=[next(iter(region.layers.values()))[0]],
                 start_datetime=start.strftime("%Y-%m-%dT%H:%M:%S"))
         except Exception:  # unknown name: try the next
             continue
@@ -195,13 +240,13 @@ def latest_run(_last_hour=None, now=None, key=None, end_of=dataset_end):
         return today
     region = REGIONS[key]
     end = end_of(region)
-    if end is None or end >= today + dt.timedelta(hours=region.hours - 12):
+    if end is None or end >= today + dt.timedelta(hours=region.reach - 12):
         return today
     return today - dt.timedelta(days=1)
 
 
 def _open(region, time, state):
-    """(u, v, lats, lons) at [time] from [region], or None when the
+    """(one array for each layer, then lats, lons) at [time] from [region], or None when the
     forecast has no time within TOLERANCE of it."""
     import copernicusmarine  # only needed for real builds
 
@@ -211,7 +256,7 @@ def _open(region, time, state):
     for name in names:
         try:
             ds = copernicusmarine.open_dataset(
-                dataset_id=name, variables=list(region.east + region.north),
+                dataset_id=name, variables=[v for parts in region.layers.values() for v in parts],
                 start_datetime=start.strftime("%Y-%m-%dT%H:%M:%S"),
                 end_datetime=end.strftime("%Y-%m-%dT%H:%M:%S"),
             )
@@ -238,16 +283,17 @@ def _open(region, time, state):
                     total = v if total is None else total + v
                 return total
 
-            return add(region.east), add(region.north), ds["latitude"].values, ds["longitude"].values
+            return tuple(add(parts) for parts in region.layers.values()) + (
+                ds["latitude"].values, ds["longitude"].values)
         finally:
             ds.close()
     raise last_error or RuntimeError("no dataset for %s" % region.key)
 
 
 class Source:
-    """One Copernicus forecast's currents on its region's grid, read one
+    """One Copernicus forecast's currents or waves on its region's grid, read one
     forecast time at a time (build.build). [opener] and [g] (a smaller
-    grid) are for tests: opener is time -> (u, v, lats, lons) or None."""
+    grid) are for tests: opener is time -> (each layer, lats, lons) or None."""
 
     def __init__(self, key, run, opener=None, log=print, retry_after=10, time_limit=TIME_LIMIT,
                  g=None):
@@ -278,16 +324,16 @@ class Source:
                 self.log("::warning::%s: hour %d left out: %s" % (self.region.key, hour, e))
         if got is None:
             return {}
-        u, v, lats, lons = got
-        u = to_grid(u, lats, lons, self.grid)
-        v = to_grid(v, lats, lons, self.grid)
+        lats, lons = got[-2:]
+        out = {layer: to_grid(values, lats, lons, self.grid)
+               for layer, values in zip(self.region.layers, got)}
         with self._lock:
             if self._sea is None:
-                self._sea = ~np.isnan(u)
-        return {"current_u": u, "current_v": v}
+                self._sea = ~np.isnan(next(iter(out.values())))
+        return out
 
     def sea(self):
-        """Sea points (where the first time read had a current)."""
+        """Sea points (where the first time read had a value)."""
         if self._sea is None:
             return np.zeros((self.grid.rows, self.grid.cols), bool)
         return self._sea
