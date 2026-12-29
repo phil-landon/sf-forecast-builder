@@ -6,6 +6,7 @@ One chunk holds the whole world at one hour (about 3 MB), so a year of
 """
 
 import datetime as dt
+import http.client
 import json
 import time
 import urllib.request
@@ -31,7 +32,7 @@ def fetch(path, tries=5):
         try:
             with urllib.request.urlopen(BASE + path, timeout=90) as r:
                 return r.read()
-        except OSError:
+        except (OSError, http.client.HTTPException):  # the last: cut off part way
             if n == tries - 1:
                 raise
             time.sleep(2 ** n)

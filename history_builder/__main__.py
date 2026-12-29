@@ -1,8 +1,8 @@
 """python -m history_builder OUT_DIR --month 1      one month's files
 python -m history_builder OUT_DIR --finish        the index, once all 12 are there
 Add --fine for the finer winds or --waves for the waves, which each go in a
-folder and a site of their own,
-and --quick for one year and one tile, to check that the tools work."""
+folder and a site of their own, and --quick for one year and one tile, to
+check that the tools work."""
 
 import argparse
 
