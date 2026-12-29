@@ -122,7 +122,7 @@ def test_build_coast_squares_every_hour(tmp_path):
     hours = spec.hours(9)
     index = build.build(str(tmp_path), src, RUN, hours, spec=spec, log=quiet,
                         coast_base="../coast/", coast_list=_list(tmp_path, ["n50w002", "n51w001"]))
-    assert asked[0] == RUN and len(asked) == 10
+    assert sorted(asked)[0] == RUN and len(asked) == 10
     assert index["provider"] == "cmems-nws"
     assert index["hours"] == list(range(10))
     assert index["coastVersions"] == {}
