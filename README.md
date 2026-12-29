@@ -57,6 +57,15 @@ file-count limit (for example Cloudflare Pages, 20,000 files).
 
 The file format is described in [docs/FORMAT.md](docs/FORMAT.md).
 
+## Ice on the Baltic
+
+`python -m ice_builder OUT_DIR` writes `ice.json`, the outline of the ice on
+the Baltic (at least a tenth of the sea covered) from the newest ice chart of
+the Finnish Meteorological Institute, as Copernicus Marine gives it out. The
+Ice workflow publishes it each day on its own site, `<prefix>-ice-maps`. A few
+KB; `ice_builder/__main__.py` says what is in it. In December 2026 the first
+real chart gave 12 areas.
+
 ## Running it
 
 ```
