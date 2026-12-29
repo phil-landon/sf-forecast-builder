@@ -232,10 +232,13 @@ def test_wave_forecasts_hold_only_waves():
 def test_wave_run_waits_for_the_days_update():
     morning = dt.datetime(2026, 12, 10, 9, 10, tzinfo=dt.timezone.utc)
     yesterday = RUN - dt.timedelta(days=1)
-    reach = dt.timedelta(hours=cmems.REGIONS["waves-med"].reach)
-    # Yesterday's goes well past the 7 days built, and is still yesterday's.
-    assert cmems.latest_run(now=morning, key="waves-med", end_of=lambda r: yesterday + reach) == yesterday
-    assert cmems.latest_run(now=morning, key="waves-med", end_of=lambda r: RUN + reach) == RUN
+    # Where each forecast ended before the day's update (2026-12-29), counted
+    # from 00 UTC the day before: past the 7 days built, and still yesterday's.
+    for key, hours in (("waves-nws", 167), ("waves-bal", 228), ("waves-med", 251)):
+        end = yesterday + dt.timedelta(hours=hours)
+        assert cmems.latest_run(now=morning, key=key, end_of=lambda r: end) == yesterday, key
+        assert cmems.latest_run(now=morning, key=key,
+                                end_of=lambda r: end + dt.timedelta(days=1)) == RUN, key
 
 
 def test_build_wave_squares(tmp_path):

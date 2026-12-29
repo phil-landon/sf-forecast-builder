@@ -180,17 +180,19 @@ REGIONS = {r.key: r for r in (
            ["cmems_mod_med_phy-cur_anfc_4.2km_PT15M-i",
             "cmems_mod_med_phy-cur_anfc_4.2km-2D_PT15M-i"],
            ("uo",), ("vo",), box(30.2, 45.96, -17.28, 36.28, 0.04), 120),
-    # Seven days of waves: a fine grid adds nothing further ahead.
+    # Seven days of waves: a fine grid adds nothing further ahead. [reach] is
+    # past where the day before's last update ends (228 hours for the Baltic,
+    # 251 for the Mediterranean, seen 2026-12-29).
     WaveRegion("waves-nws", "Atlantic - European North West Shelf - Wave Analysis and "
                "Forecast", "NWSHELF_ANALYSISFORECAST_WAV_004_014",
                ["cmems_mod_nws_wav_anfc_1.5km_PT1H-i"], box(46, 63, -16, 13, 0.02), 168),
     WaveRegion("waves-bal", "Baltic Sea Wave Analysis and Forecast",
                "BALTICSEA_ANALYSISFORECAST_WAV_003_010",
-               ["cmems_mod_bal_wav_anfc_PT1H-i"], box(53, 66, 9, 31, 0.02), 168, reach=216),
+               ["cmems_mod_bal_wav_anfc_PT1H-i"], box(53, 66, 9, 31, 0.02), 168, reach=222),
     WaveRegion("waves-med", "Mediterranean Sea Waves Analysis and Forecast",
                "MEDSEA_ANALYSISFORECAST_WAV_006_017",
                ["cmems_mod_med_wav_anfc_4.2km_PT1H-i"], box(30, 46, -6, 37, 0.04), 168,
-               reach=240),
+               reach=250),
 )}
 
 # What the toolbox says when a time is past the end of the forecast (the

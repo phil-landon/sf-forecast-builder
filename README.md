@@ -25,9 +25,9 @@ on real runs (9 and 10 December 2026):
 | Copernicus Marine North-West Shelf (`cmems-nws`) | none | none | 0.02 degrees (from about 1.5 km), every hour | 7 days | about 3 min |
 | Copernicus Marine Iberia-Biscay-Ireland (`cmems-ibi`) | none | none | 0.025 degrees (from about 2.5 km), every hour | 10 days | about 5 min |
 | Copernicus Marine Mediterranean (`cmems-med`) | none | none | 0.04 degrees (from about 4 km), every hour | about 5 days | about 3 min |
-| Copernicus Marine North-West Shelf waves (`waves-nws`) | none | none | 0.02 degrees (from about 1.5 km) | 7 days | about 5 min |
-| Copernicus Marine Baltic waves (`waves-bal`) | none | none | 0.02 degrees (from about 2 km) | 7 days | about 5 min |
-| Copernicus Marine Mediterranean waves (`waves-med`) | none | none | 0.04 degrees (from about 4 km) | 7 days | about 5 min |
+| Copernicus Marine North-West Shelf waves (`waves-nws`) | none | none | 0.02 degrees (from about 1.5 km) | 7 days | about 1 min |
+| Copernicus Marine Baltic waves (`waves-bal`) | none | none | 0.02 degrees (from about 2 km) | 7 days | about 1.5 min |
+| Copernicus Marine Mediterranean waves (`waves-med`) | none | none | 0.04 degrees (from about 4 km) | 7 days | about 1.5 min |
 | Meteo-France AROME (`arome`) | none | none | 243 squares in 37.5 to 55.4 N, 12 W to 16 E at 0.025 degrees (about 2.5 km), 56 KB; wind and gusts only; plus an hourly version `<square>.s1.sfwx.gz`, 158 KB | 2 days | about 2.5 min |
 
 ECMWF and GFS go to 15 days (360 hours) in their world files and band
