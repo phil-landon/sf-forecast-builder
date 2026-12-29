@@ -66,8 +66,9 @@ def joined(ring, hole):
     return ring[:i + 1] + hole[j:] + hole[:j + 1] + ring[i:]
 
 
-def straighter(ring, slack=0.6):
-    """[ring] (in squares) without the points within [slack] of a straight line."""
+def straighter(ring, slack=0.8):
+    """[ring] (in squares) without the points within [slack] of a straight line.
+    The steps of a slanting edge are 0.7 off it."""
     keep, todo = {0, len(ring) - 1}, [(0, len(ring) - 1)]
     p = np.asarray(ring, float)
     while todo:

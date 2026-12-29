@@ -11,9 +11,6 @@ on:
   schedule:
     - cron: "20 16,20 * * *"
   workflow_dispatch:
-  push:
-    branches-ignore: [main]
-    paths: [".github/workflows/ice.yml"]
   pull_request:
     paths:
       - "ice_builder/**"
