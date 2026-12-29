@@ -40,7 +40,8 @@ then        one block of little-endian int16 values per layer
 
 ICON-EU and AROME have only the three wind layers. ECMWF and GFS have
 rain. Only the Copernicus Marine models (`cmems-*`) have the current
-layers, and nothing else.
+layers, and nothing else; its wave forecasts (`waves-*`) have only the
+three wave layers.
 
 | Name | Meaning | Units | Scale (band, coast) | Scale (world) |
 | --- | --- | --- | --- | --- |

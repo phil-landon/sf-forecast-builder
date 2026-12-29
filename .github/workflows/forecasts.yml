@@ -14,6 +14,8 @@
 #                         files, band tiles, coast squares)
 #   <prefix>-cmems-nws-maps, -cmems-ibi-maps, -cmems-med-maps  Copernicus
 #                         Marine regional currents (coast squares)
+#   <prefix>-waves-nws-maps, -waves-bal-maps, -waves-med-maps
+#                         Copernicus Marine regional waves (coast squares)
 #
 # Each site has maps/ (and coast/) and run.json (the run it holds).
 # A model whose newest run is already online is skipped (in about a
@@ -24,7 +26,7 @@
 # Settings: secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID;
 # variable SITE_PREFIX (for example "sf"). Without them everything is built, nothing published.
 # Secrets COPERNICUSMARINE_SERVICE_USERNAME and _PASSWORD (a free
-# Copernicus Marine account) are needed for the cmems-* sites.
+# Copernicus Marine account) are needed for the cmems-* and waves-* sites.
 # Scheduled runs only happen while the repository is public (free minutes).
 
 name: Forecasts
@@ -74,13 +76,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        model: [gfs, ecmwf, ecmwf-coast, ecmwf-weather, icon, arome, cmems-glo, cmems-nws, cmems-ibi, cmems-med]
+        model: [gfs, ecmwf, ecmwf-coast, ecmwf-weather, icon, arome, cmems-glo, cmems-nws, cmems-ibi, cmems-med,
+                waves-nws, waves-bal, waves-med]
     env:
       SITE_PREFIX: ${{ vars.SITE_PREFIX }}
       RUN: ${{ inputs.run }}
       MODELS: ${{ inputs.models }}
       REBUILD: ${{ inputs.rebuild && '1' || '' }}
-      # Copernicus Marine ocean currents, the cmems-* sites only
+      # Copernicus Marine currents and waves, the cmems-* and waves-* sites only
       # (forecast_builder/cmems.py).
       COPERNICUSMARINE_SERVICE_USERNAME: ${{ secrets.COPERNICUSMARINE_SERVICE_USERNAME }}
       COPERNICUSMARINE_SERVICE_PASSWORD: ${{ secrets.COPERNICUSMARINE_SERVICE_PASSWORD }}
@@ -100,7 +103,7 @@ jobs:
         run: |
           quick=""; [ "${{ github.event_name }}" = pull_request ] && quick="--quick"
           case "${{ matrix.model }}" in
-            cmems-*) scripts/build_currents.sh "${{ matrix.model }}" $quick ;;
+            cmems-*|waves-*) scripts/build_currents.sh "${{ matrix.model }}" $quick ;;
             *) scripts/build_model.sh "${{ matrix.model }}" $quick ;;
           esac
 
