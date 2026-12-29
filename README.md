@@ -66,6 +66,14 @@ Ice workflow publishes it each day on its own site, `<prefix>-ice-maps`. A few
 KB; `ice_builder/__main__.py` says what is in it. In December 2026 the first
 real chart gave 12 areas.
 
+## Rain radar
+
+`python -m radar_builder OUT_DIR` writes where it is raining, seen by weather
+radar in the UK and the US, and where that rain should be over the next two
+hours. The Rain radar workflow publishes it about every quarter of an hour on
+its own site, `<prefix>-rain-radar`. [docs/RADAR.md](docs/RADAR.md) has the
+files, the licences and how well it does.
+
 ## Running it
 
 ```
