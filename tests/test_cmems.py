@@ -85,6 +85,24 @@ def test_latest_run_waits_for_the_days_update():
     assert cmems.latest_run(now=late, key="cmems-nws", end_of=lambda r: old_end) == RUN
 
 
+def test_latest_run_waits_while_the_update_is_going_in(monkeypatch):
+    # Seen 2026-12-29: the new times were there, the last 30 hours empty.
+    class DatasetUpdating(Exception):
+        pass
+
+    def open_dataset(raise_if_updating=False, **_):
+        assert raise_if_updating
+        raise DatasetUpdating("being updated")
+
+    monkeypatch.setitem(sys.modules, "copernicusmarine", types.SimpleNamespace(
+        open_dataset=open_dataset, DatasetUpdating=DatasetUpdating))
+    morning = dt.datetime(2026, 12, 10, 9, 10, tzinfo=dt.timezone.utc)
+    late = morning.replace(hour=20)
+    for key in cmems.REGIONS:
+        assert cmems.latest_run(now=morning, key=key) == RUN - dt.timedelta(days=1), key
+        assert cmems.latest_run(now=late, key=key) == RUN, key
+
+
 def test_each_forecast_reaches_its_own_end():
     assert {k: r.hours for k, r in cmems.REGIONS.items()} == {
         "cmems-glo": 240, "cmems-nws": 168, "cmems-ibi": 240, "cmems-med": 120,

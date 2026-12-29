@@ -209,8 +209,14 @@ TIME_LIMIT = 300
 LATE_HOUR = 20
 
 
+class BeingUpdated(Exception):
+    """The day's update is only partly in: its times are there before all of
+    their figures are."""
+
+
 def dataset_end(region):
-    """The last time [region]'s forecast holds, or None if it can't be read."""
+    """The last time [region]'s forecast holds, or None if it can't be read.
+    Raises [BeingUpdated] while the day's update is going in."""
     import copernicusmarine  # only needed for real builds
 
     start = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)
@@ -218,7 +224,10 @@ def dataset_end(region):
         try:
             ds = copernicusmarine.open_dataset(
                 dataset_id=name, variables=[next(iter(region.layers.values()))[0]],
-                start_datetime=start.strftime("%Y-%m-%dT%H:%M:%S"))
+                start_datetime=start.strftime("%Y-%m-%dT%H:%M:%S"),
+                raise_if_updating=True)
+        except copernicusmarine.DatasetUpdating as e:
+            raise BeingUpdated(str(e)) from e
         except Exception:  # unknown name: try the next
             continue
         try:
@@ -233,15 +242,18 @@ def dataset_end(region):
 
 def latest_run(_last_hour=None, now=None, key=None, end_of=dataset_end):
     """00 UTC today once [key]'s forecast has had today's update (it
-    reaches more than half a day further than yesterday's did), else 00
-    UTC yesterday, so the site keeps the build it has. After LATE_HOUR, or
+    reaches more than half a day further than yesterday's did, and the
+    update is finished), else 00 UTC yesterday, so the site keeps the build it has. After LATE_HOUR, or
     when the end can't be read, or with no [key], 00 UTC today."""
     now = now or dt.datetime.now(dt.timezone.utc)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     if key is None or now.hour >= LATE_HOUR:
         return today
     region = REGIONS[key]
-    end = end_of(region)
+    try:
+        end = end_of(region)
+    except BeingUpdated:
+        return today - dt.timedelta(days=1)
     if end is None or end >= today + dt.timedelta(hours=region.reach - 12):
         return today
     return today - dt.timedelta(days=1)
