@@ -1,4 +1,4 @@
-"""Reads ERA5 10 m wind from the public Zarr copy on Google Cloud
+"""Reads ERA5 10 m wind and waves from the public Zarr copy on Google Cloud
 (ARCO-ERA5, 0.25 degrees, hourly). No account is needed.
 
 One chunk holds the whole world at one hour (about 3 MB), so a year of
@@ -19,6 +19,10 @@ BASE = ("https://storage.googleapis.com/gcp-public-data-arco-era5/ar/"
 EPOCH = dt.datetime(1900, 1, 1)
 EVERY_HOURS = 6
 U, V, LAND = "10m_u_component_of_wind", "10m_v_component_of_wind", "land_sea_mask"
+# Height of wind waves and swell together, period of the highest peak, and
+# the direction the waves come from. No data (NaN) on land and sea ice.
+WAVES = ("significant_height_of_combined_wind_waves_and_swell", "peak_wave_period",
+         "mean_wave_direction")
 
 
 def fetch(path, tries=5):
@@ -54,11 +58,13 @@ class Era5:
         day = json.loads(fetch(".zattrs"))["valid_time_stop"]
         return dt.datetime.fromisoformat(day) + dt.timedelta(hours=23)
 
-    def _field(self, name, when):
+    def _field(self, name, when, gaps=False):
+        """One field; [gaps]: some of it may have no data, but not all."""
         i = int((when - EPOCH).total_seconds() // 3600)
         raw = Blosc().decode(fetch("%s/%d.0.0" % (name, i)))
         field = np.frombuffer(raw, "<f4").reshape(721, 1440)
-        if not np.isfinite(field).all():
+        known = np.isfinite(field)
+        if not (known.any() if gaps else known.all()):
             raise ValueError("ERA5 has no %s for %s" % (name, when))
         return field
 
@@ -68,17 +74,26 @@ class Era5:
 
     def winds(self, times, strides):
         """For each of [strides], the wind as [2 (u, v)][times][rows][cols]
-        in m/s. Each field is read once and only its kept points stay in
-        memory."""
-        def one(job):
-            k, name, when = job
-            field = self._field(name, when)
-            return k, name, [to_standard(field, s).copy() for s in strides]
+        in m/s."""
+        return self._read((U, V), times, strides)
 
-        out = [np.empty((2, len(times), 720 // s + 1, 1440 // s + 1), "f4") for s in strides]
-        jobs = [(k, n, t) for k, t in enumerate(times) for n in (U, V)]
+    def waves(self, times, strides):
+        """The same for the waves, [3][times][rows][cols]: height in m, period
+        in s and the direction they come from in degrees. NaN on land and
+        ice."""
+        return self._read(WAVES, times, strides, gaps=True)
+
+    def _read(self, names, times, strides, gaps=False):
+        """Each field is read once and only its kept points stay in memory."""
+        def one(job):
+            k, n, when = job
+            field = self._field(names[n], when, gaps)
+            return k, n, [to_standard(field, s).copy() for s in strides]
+
+        out = [np.empty((len(names), len(times), 720 // s + 1, 1440 // s + 1), "f4") for s in strides]
+        jobs = [(k, n, t) for k, t in enumerate(times) for n in range(len(names))]
         with ThreadPoolExecutor(self.workers) as pool:
-            for k, name, cuts in pool.map(one, jobs):
+            for k, n, cuts in pool.map(one, jobs):
                 for o, cut in zip(out, cuts):
-                    o[0 if name == U else 1, k] = cut
+                    o[n, k] = cut
         return out

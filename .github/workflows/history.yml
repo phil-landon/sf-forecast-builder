@@ -1,7 +1,8 @@
-# Builds and publishes ten years of recorded wind (ERA5) as two sites,
+# Builds and publishes ten years of recorded wind and waves (ERA5) as three sites,
 #
 #   <prefix>-wind-history        index.json, map/ and winds/ (docs/HISTORY.md)
 #   <prefix>-wind-history-fine   index.json and winds/, in finer detail
+#   <prefix>-wave-history        index.json, map/ and waves/
 #
 # once a year, or by hand. Each month is built on its own machine, then
 # each site is put together and published at once; if any month fails,
@@ -41,7 +42,7 @@ jobs:
       matrix:
         # Pull requests try one month, one year and one tile.
         month: ${{ fromJSON(github.event_name == 'pull_request' && '[2]' || '[1,2,3,4,5,6,7,8,9,10,11,12]') }}
-        kind: ["", fine]
+        kind: ["", fine, waves]
     env:
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
     steps:
@@ -55,7 +56,7 @@ jobs:
         run: |
           set -o pipefail  # or a build that fails counts as built
           quick=""; [ "${{ github.event_name }}" = pull_request ] && quick="--quick"
-          python -m history_builder out --month ${{ matrix.month }} ${{ matrix.kind && '--fine' }} $quick | tee build.log
+          python -m history_builder out --month ${{ matrix.month }} ${{ matrix.kind && format('--{0}', matrix.kind) }} $quick | tee build.log
           tail -n 1 build.log >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
@@ -72,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: ["", fine]
+        kind: ["", fine, waves]
     env:
       SITE_PREFIX: ${{ vars.SITE_PREFIX }}
       SEAL_KEY: ${{ secrets.SEAL_KEY }}
@@ -93,7 +94,7 @@ jobs:
       - name: Index
         run: |
           set -o pipefail
-          python -m history_builder out --finish ${{ matrix.kind && '--fine' }} | tee -a "$GITHUB_STEP_SUMMARY"
+          python -m history_builder out --finish ${{ matrix.kind && format('--{0}', matrix.kind) }} | tee -a "$GITHUB_STEP_SUMMARY"
           echo "$(find out -type f | wc -l) files, $(du -sh out | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Publish
         run: |
@@ -101,7 +102,11 @@ jobs:
             echo "::warning::Publishing not set up (see the top of this file): built, not published."; exit 0
           fi
           cp packs/site/_headers out/_headers
-          site="$SITE_PREFIX-wind-history${{ matrix.kind && '-fine' }}"
+          case "${{ matrix.kind }}" in
+            fine) site="$SITE_PREFIX-wind-history-fine" ;;
+            waves) site="$SITE_PREFIX-wave-history" ;;
+            *) site="$SITE_PREFIX-wind-history" ;;
+          esac
           npx --yes wrangler@4 pages project create "$site" --production-branch=main || true
           npx --yes wrangler@4 pages deploy out --project-name="$site" --branch=main --commit-dirty=true
           echo "### Published https://$site.pages.dev/index.json" >> "$GITHUB_STEP_SUMMARY"
