@@ -160,3 +160,30 @@ def test_finish(tmp_path):
     os.rename(tmp_path / "winds" / "05-1" / "n15w045.sfwx.gz", tmp_path / "winds" / "05-1" / "n00w045.sfwx.gz")
     with pytest.raises(ValueError):
         b.finish(str(tmp_path))
+
+
+def test_a_download_cut_off_part_way_is_tried_again(monkeypatch):
+    import http.client
+
+    from history_builder import era5
+
+    class Answer:
+        def __init__(self, whole):
+            self.whole = whole
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self):
+            if not self.whole:
+                raise http.client.IncompleteRead(b"ab", 2)
+            return b"abcd"
+
+    answers = [Answer(False), Answer(False), Answer(True)]
+    monkeypatch.setattr(era5.urllib.request, "urlopen", lambda url, timeout: answers.pop(0))
+    monkeypatch.setattr(era5.time, "sleep", lambda s: None)
+    assert era5.fetch("x") == b"abcd"
+    assert not answers
