@@ -219,8 +219,9 @@ setting, `SITE_PREFIX`:
 | `<prefix>-cmems-nws-maps`, `-cmems-ibi-maps`, `-cmems-med-maps` | `maps/` (index, `coast.json`) and `coast/` |
 | `<prefix>-wind-history` | ten years of recorded wind, not a forecast, built once a year: about 6,400 files ([docs/HISTORY.md](docs/HISTORY.md)); it has no `run.json` |
 | `<prefix>-wind-history-fine` | the same record in finer detail for passages of a few days, built with it: about 12,000 files |
+| `<prefix>-surge` | what the weather does to the height of the sea along the world's coasts, twice a day: one file and its index, made by `surge_builder/` ([docs/SURGE.md](docs/SURGE.md)) |
 
-Every forecast site also has `run.json`, the model run it holds. A model whose
+Every other forecast site also has `run.json`, the model run it holds. A model whose
 newest run is already online is skipped; a model that fails is not
 published, so its site keeps the last good run. `scripts/build_model.sh`
 does one model, and `scripts/build_currents.sh` one Copernicus forecast;
@@ -261,6 +262,9 @@ Every file carries its model's credit line in its header: ECMWF (CC BY
 carry "Generated using E.U. Copernicus Marine Service
 Information" (Copernicus Marine Service licence: free, including
 commercial use, with credit).
+
+The surge file is made from NOAA STOFS-2D-Global (free to use with credit;
+NOAA does not endorse any product); see docs/SURGE.md.
 
 The wind history files contain modified Copernicus Climate Change Service
 information (ERA5, CC BY 4.0); see docs/HISTORY.md.

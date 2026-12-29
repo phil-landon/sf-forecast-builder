@@ -1,0 +1,64 @@
+# Builds and publishes what the weather does to the height of the sea along
+# the world's coasts (docs/SURGE.md) as the site <prefix>-surge, twice a day.
+# Only the hours wanted are fetched from NOAA's files, about 18 GB in all, and
+# nothing is kept. If a build fails the site keeps the last good one. No
+# account is needed to read NOAA's files. Settings as for the Forecasts workflow:
+# secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, variable SITE_PREFIX;
+# without them it is built and not published.
+
+name: Surge
+
+on:
+  schedule:
+    # NOAA's 00 and 12 UTC runs are out by about 07:40 and 19:40.
+    - cron: "20 8,20 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "surge_builder/**"
+      - ".github/workflows/surge.yml"
+
+concurrency:
+  group: surge-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  surge:
+    if: github.event_name != 'schedule' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SITE_PREFIX: ${{ vars.SITE_PREFIX }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "numpy>=1.26"
+      - name: Build
+        id: build
+        run: |
+          set -o pipefail  # or a build that fails counts as built
+          how=""
+          if [ "${{ github.event_name }}" = pull_request ]; then how="--quick"
+          elif [ -n "$SITE_PREFIX" ]; then how="--online https://$SITE_PREFIX-surge.pages.dev/index.json"; fi
+          python -m surge_builder out $how | tee build.log
+          grep '^built=' build.log >> "$GITHUB_OUTPUT"
+          cat build.log >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish
+        if: github.event_name != 'pull_request' && steps.build.outputs.built == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$SITE_PREFIX" ]; then
+            echo "::warning::Publishing not set up (see the top of this file): built, not published."; exit 0
+          fi
+          cp packs/site/_headers out/
+          site="$SITE_PREFIX-surge"
+          npx --yes wrangler@4 pages project create "$site" --production-branch=main || true
+          npx --yes wrangler@4 pages deploy out --project-name="$site" --branch=main --commit-dirty=true
+          echo "### Published https://$site.pages.dev/index.json" >> "$GITHUB_STEP_SUMMARY"
