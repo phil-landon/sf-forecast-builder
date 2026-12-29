@@ -1,0 +1,7 @@
+# Only what the radar needs, as it is built every quarter of an hour.
+eccodes>=2.0
+eccodeslib
+h5py>=3.10
+numpy>=1.26
+opencv-python-headless>=4.9
+pyproj>=3.6
