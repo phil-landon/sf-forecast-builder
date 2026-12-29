@@ -1,7 +1,8 @@
 """One-off: a regional Copernicus Marine wave model and ECMWF's 0.1 degree
 waves against wave buoys, over the last two weeks. Results are printed as
 notices. Regional values for past times are the model's own best estimate
-(its analysis); ECMWF's are 6 hours ahead, so ECMWF has the harder task."""
+(its analysis), so ECMWF is read twice: its own best estimate (hour 0),
+which is the fair comparison, and 6 hours ahead."""
 
 import datetime as dt
 import os
@@ -12,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
+import pandas as pd
 
 import copernicusmarine as cm
 from forecast_builder import ecmwf, grid
@@ -40,9 +42,11 @@ def main(area):
     name = next(d for d, _ in models if "PT1H" in d)
     end = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0, tzinfo=None) - dt.timedelta(hours=18)
     end = end.replace(hour=end.hour // 6 * 6)
+    if area == "bal":  # its buoy file stops at the end of November
+        end = min(end, dt.datetime(2026, 11, 30, 0))
     times = [end - dt.timedelta(hours=6 * k) for k in range(56)][::-1]
     ds = cm.open_dataset(dataset_id=name, variables=["VHM0", "VTPK", "VMDR"], minimum_latitude=s, maximum_latitude=n,
-                         minimum_longitude=w, maximum_longitude=e)
+                         minimum_longitude=w, maximum_longitude=e, service="arco-time-series")
     lat, lon = ds["latitude"].values, ds["longitude"].values
     say(area + " model", [name, "%d x %d, %.4f by %.4f degrees" % (len(lat), len(lon), lat[1] - lat[0], lon[1] - lon[0]),
                           "last time %s" % ds["time"].values[-1], "%.2f to %.2f N, %.2f to %.2f E" % (lat[0], lat[-1], lon[0], lon[-1])])
@@ -57,7 +61,10 @@ def main(area):
         df = df[df[qc].isin([1, 2])]
     val = "value" if "value" in df.columns else "VHM0"
     pid = next(c for c in df.columns if "platform_id" in c or c == "platform")
-    df["t"] = df["time"].dt.tz_localize(None) if df["time"].dt.tz is not None else df["time"]
+    if "platform_type" in df.columns:
+        df = df[df["platform_type"] == "MO"]  # moored buoys only
+    df = df.copy()
+    df["t"] = pd.to_datetime(df["time"], utc=True).dt.tz_localize(None)
     df["h"] = df["t"].dt.round("h")
     df = df[(df["h"].isin(times)) & ((df["t"] - df["h"]).abs() <= np.timedelta64(31, "m"))]
     df = df.sort_values("t").groupby([pid, "h"]).agg({val: "median", "latitude": "median", "longitude": "median"}).reset_index()
@@ -69,11 +76,12 @@ def main(area):
         o[times.index(r.h.to_pydatetime()), ids.index(getattr(r, pid))] = getattr(r, val)
     # The regional model: the nearest sea point within one square.
     ri, ci = np.abs(lat[:, None] - la).argmin(0), np.abs(lon[:, None] - lo).argmin(0)
-    cube = ds["VHM0"].sel(time=np.array(times, dtype="datetime64[ns]"), method="nearest")
+    cube = ds["VHM0"].sel(time=slice(times[0], times[-1]))
+    pick = [int(np.abs(cube["time"].values - np.datetime64(t, "ns")).argmin()) for t in times]
 
     def near(k):
         r, c = slice(max(ri[k] - 1, 0), ri[k] + 2), slice(max(ci[k] - 1, 0), ci[k] + 2)
-        v = cube.isel(latitude=r, longitude=c).values
+        v = cube.isel(latitude=r, longitude=c).values[pick]
         mid = v[:, ri[k] - r.start, ci[k] - c.start]
         with np.errstate(all="ignore"):
             return np.where(np.isnan(mid), np.nanmean(v.reshape(len(times), -1), axis=1), mid)
@@ -85,12 +93,13 @@ def main(area):
     r0, c0 = np.floor(r_).astype(int), np.floor(c_).astype(int)
     a, b = r_ - r0, c_ - c0
 
-    def ec(t):
-        run = (t - dt.timedelta(hours=6)).replace(tzinfo=dt.timezone.utc)
+    def ec(t, ahead):
+        run = (t - dt.timedelta(hours=ahead)).replace(tzinfo=dt.timezone.utc)
         try:
-            f = ecmwf.Source(run, "0p1").fields(6)["wave_height"]
+            stream, names = ecmwf.LAYERS["wave_height"][:2]
+            f = ecmwf.Source(run, "0p1").field(stream, names, ahead)
         except Exception as x:  # noqa: BLE001
-            print("ECMWF left out", t, x)
+            print("ECMWF left out", t, ahead, x)
             return np.full(len(ids), np.nan)
         f = grid.fill_from_neighbours(f, 1)
         v = np.stack([f[r0, c0], f[r0, c0 + 1], f[r0 + 1, c0], f[r0 + 1, c0 + 1]])
@@ -99,12 +108,13 @@ def main(area):
             return np.where(wt.sum(0) > 0, np.nansum(v * wt, 0) / wt.sum(0), np.nan)
 
     with ThreadPoolExecutor(4) as p:
-        q = np.stack(list(p.map(ec, times)))
+        q = np.stack(list(p.map(lambda t: ec(t, 6), times)))
+        z = np.stack(list(p.map(lambda t: ec(t, 0), times)))
     land = np.zeros(len(ids), bool)
     f = ecmwf.Source((times[-1] - dt.timedelta(hours=6)).replace(tzinfo=dt.timezone.utc), "0p1").fields(6)["wave_height"]
     for k in range(len(ids)):
         land[k] = np.isnan(f[r0[k] - 1:r0[k] + 3, c0[k] - 1:c0[k] + 3]).any()
-    ok = ~(np.isnan(o) | np.isnan(m) | np.isnan(q))
+    ok = ~(np.isnan(o) | np.isnan(m) | np.isnan(q) | np.isnan(z))
     out = ["buoys %d, with both %d, near the coast %d; regional misses %d, ECMWF misses %d" % (
         len(ids), ok.any(0).sum(), (ok.any(0) & land).sum(), (np.isnan(m).all(0)).sum(), (np.isnan(q).all(0)).sum())]
     for title, sel in (("all", ok), ("near the coast", ok & land), ("open sea", ok & ~land),
@@ -112,15 +122,15 @@ def main(area):
         if not sel.any():
             continue
         x = [sel.sum(), o[sel].mean()]
-        for v in (q, m):
+        for v in (z, q, m):
             d = v[sel] - o[sel]
             x += [np.abs(d).mean(), d.mean(), np.sqrt((d ** 2).mean()), np.corrcoef(v[sel], o[sel])[0, 1]]
-        out.append("%-28s n=%d mean %.2f | ECMWF err %.3f bias %+.3f rms %.3f corr %.3f | regional err %.3f bias %+.3f rms %.3f corr %.3f"
+        out.append("%-28s n=%d mean %.2f | ECMWF now err %.3f bias %+.3f rms %.3f corr %.3f | 6 h err %.3f bias %+.3f rms %.3f corr %.3f | regional err %.3f bias %+.3f rms %.3f corr %.3f"
                    % ((title,) + tuple(x)))
     each = []
     for k in np.where(ok.any(0) & land)[0]:
         g = ok[:, k]
-        each.append((ids[k], la[k], lo[k], g.sum(), o[g, k].mean(), np.abs(q[g, k] - o[g, k]).mean(), np.abs(m[g, k] - o[g, k]).mean()))
+        each.append((ids[k], la[k], lo[k], g.sum(), o[g, k].mean(), np.abs(z[g, k] - o[g, k]).mean(), np.abs(m[g, k] - o[g, k]).mean()))
     out.append("regional closer at %d of %d coastal buoys" % (sum(x[6] < x[5] for x in each), len(each)))
     say(area + " result", out)
     rows = ["%s %.2f %.2f n%d obs %.2f ecmwf %.2f regional %.2f" % x for x in each]
