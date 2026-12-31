@@ -114,7 +114,8 @@ Where each model comes from:
   `COPERNICUSMARINE_SERVICE_PASSWORD`): the current a boat
   sails in, ocean circulation plus tide. The global forecast gives the
   two apart (`uo`+`utide`, `vo`+`vtide`), and its wave drift is left
-  out; the North-West Shelf, Iberia-Biscay-Ireland and Mediterranean
+  out. Its values are marked with the start of their hour, so the current on
+  the hour is the mean of two. The North-West Shelf, Iberia-Biscay-Ireland and Mediterranean
   forecasts have the tide in their own surface currents. Moved to a
   regular grid by the nearest point. Band tiles and coast squares hold every
   hour of the week (the index's `hours`), because the tide turns within
