@@ -229,6 +229,40 @@ def test_open_adds_circulation_and_tide_and_tries_other_names(monkeypatch):
     assert cmems._open(region, t + dt.timedelta(hours=3), state) is None
 
 
+def test_a_tide_marked_with_the_start_of_its_hour_is_put_on_the_hour():
+    lats, lons = np.array([50.0, 50.5]), np.array([-1.0, -0.5])
+    asked = []
+
+    def tide(t):
+        hours = (t - RUN).total_seconds() / 3600
+        return np.full((2, 2), np.cos(2 * np.pi * hours / 12.42))
+
+    def open_at(t):  # the value of half an hour later
+        asked.append(t)
+        if t > RUN + dt.timedelta(hours=9):
+            return None
+        later = tide(t + dt.timedelta(minutes=30))
+        return later, 2 * later, lats, lons
+
+    opener = cmems.on_the_hour(open_at)
+    for hour in range(10):
+        t = RUN + dt.timedelta(hours=hour)
+        u, v, la, lo = opener(t)
+        assert u[0, 0] == pytest.approx(tide(t)[0, 0], abs=0.035)
+        assert v[0, 0] == pytest.approx(2 * u[0, 0])
+        assert la is lats and lo is lons
+    assert len(asked) == 11  # each hour read once
+    assert opener(RUN + dt.timedelta(hours=10)) is None  # past the end
+
+
+def test_only_the_global_currents_are_put_on_the_hour(monkeypatch):
+    assert [k for k, r in cmems.REGIONS.items() if r.hour_begins] == ["cmems-glo"]
+    asked = []
+    monkeypatch.setattr(cmems, "_open", lambda region, t, state: asked.append(t))
+    cmems.Source("cmems-ibi", RUN).opener(RUN)
+    assert asked == [RUN]
+
+
 # Waves, each sea's forecast on its own site.
 
 

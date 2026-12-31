@@ -21,6 +21,12 @@ by taking the nearest point, so narrow tidal channels keep their speed.
 Every hour of the week is kept: the tide turns within hours on every
 day, and its part of the current stays as good days ahead.
 
+The global forecast marks each hour's value with the time the hour begins,
+so read as it stands its tide comes half an hour early (seen in its tide
+heights at 979 tide gauges in 51 countries: 31 minutes, slow and quick waves
+alike). The current on the hour is the mean of the hour before and the hour
+after it (on_the_hour).
+
 Three more are Copernicus Marine's wave forecasts, which show the
 shelter behind islands and headlands that a 9 km forecast can't (height,
 peak period and the direction waves come from). Its Iberia-Biscay-Ireland
@@ -46,6 +52,7 @@ only once the forecast reaches further than yesterday's did
 publishing yesterday's forecast again.
 """
 
+import collections
 import datetime as dt
 import os
 import threading
@@ -125,9 +132,11 @@ class Region:
     """One Copernicus Marine forecast: where to read it and the grid it
     is moved to. [datasets] are tried in order (names have changed over
     the years); [east] and [north] are the variables added up for each
-    part of the current."""
+    part of the current. [hour_begins]: its values are marked with the time
+    their hour begins, and belong to the middle of it."""
 
-    def __init__(self, key, name, product, datasets, east, north, g, hours):
+    def __init__(self, key, name, product, datasets, east, north, g, hours, hour_begins=False):
+        self.hour_begins = hour_begins
         self.key, self.name, self.product = key, name, product
         self.datasets, self.grid = datasets, g
         # What each layer is made of: the variables added up for it.
@@ -164,7 +173,8 @@ REGIONS = {r.key: r for r in (
     Region("cmems-glo", "Global Ocean Physics Analysis and Forecast",
            "GLOBAL_ANALYSISFORECAST_PHY_001_024",
            ["cmems_mod_glo_phy_anfc_merged-uv_PT1H-i"],
-           ("uo", "utide"), ("vo", "vtide"), grid.Grid.world(1 / 12), 240),
+           ("uo", "utide"), ("vo", "vtide"), grid.Grid.world(1 / 12), 240,
+           hour_begins=True),
     Region("cmems-nws", "Atlantic - European North West Shelf - Ocean Physics "
            "Analysis and Forecast", "NWSHELF_ANALYSISFORECAST_PHY_004_013",
            ["cmems_mod_nws_phy-cur_anfc_1.5km-2D_PT1H-i",
@@ -304,6 +314,36 @@ def _open(region, time, state):
     raise last_error or RuntimeError("no dataset for %s" % region.key)
 
 
+def on_the_hour(open_at):
+    """[open_at] (_open's answer for a time) for a forecast whose values are
+    marked with the time their hour begins: the mean of the hour that ends at a
+    time and the one that starts then. Times are asked for in order, so the
+    last few are kept and hardly any is read twice."""
+    kept, lock = collections.OrderedDict(), threading.Lock()
+
+    def read(time):
+        with lock:
+            if time in kept:
+                return kept[time]
+        got = open_at(time)
+        with lock:
+            kept[time] = got
+            while len(kept) > 4:
+                kept.popitem(last=False)
+        return got
+
+    def opener(time):
+        after = read(time)
+        if after is None:
+            return None
+        before = read(time - dt.timedelta(hours=1))
+        if before is None:
+            return after
+        return tuple((a + b) / 2 for a, b in zip(before[:-2], after[:-2])) + tuple(after[-2:])
+
+    return opener
+
+
 class Source:
     """One Copernicus forecast's currents or waves on its region's grid, read one
     forecast time at a time (build.build). [opener] and [g] (a smaller
@@ -314,7 +354,12 @@ class Source:
         self.region = REGIONS[key]
         self.run, self.grid, self.log = run, g or self.region.grid, log
         state = {}
-        self.opener = opener or (lambda t: _open(self.region, t, state))
+        if opener is None:
+            def opener(t):
+                return _open(self.region, t, state)
+            if self.region.hour_begins:
+                opener = on_the_hour(opener)
+        self.opener = opener
         self.retry_after, self.time_limit = retry_after, time_limit
         self._sea = None
         self._lock = threading.Lock()
